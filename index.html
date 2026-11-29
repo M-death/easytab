@@ -103,7 +103,9 @@ svg.sys{display:block;max-width:100%;height:auto}
 #pPos{font-size:13px;color:#d9c8bb}
 #pScore{padding:8px}
 #pScore .sheet{padding:14px 10px 24px}
-@media print{body{overflow:visible}.bar,#status,.menu,.modal,#toast{display:none!important}.score{overflow:visible;padding:0}.sheet{box-shadow:none;padding:0}svg.sys{break-inside:avoid}}
+.credit{text-align:center;font-size:12px;color:#8a7a6e;margin:14px 0 4px}
+.credit a{color:inherit}
+@media print{body{overflow:visible}.bar,#status,.menu,.modal,#toast,.credit{display:none!important}.score{overflow:visible;padding:0}.sheet{box-shadow:none;padding:0}svg.sys{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -173,7 +175,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     </div>
   </div>
   <div id="status"></div>
-  <main id="score" class="score"><div id="sheet" class="sheet"><div id="head" class="head"></div><div id="systems"></div></div></main>
+  <main id="score" class="score"><div id="sheet" class="sheet"><div id="head" class="head"></div><div id="systems"></div></div><div class="credit">EasyTab タブ譜エディタ ・ 作：エムデス（M-Death） ・ <a href="https://github.com/M-death/easytab">GitHub</a></div></main>
 </div>
 
 <!-- ===================== PLAYER (mobile) ===================== -->
@@ -185,7 +187,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <button id="pZo" aria-label="小さく">A−</button><button id="pZi" aria-label="大きく">A＋</button>
     <button id="pToEd">編集</button>
   </div>
-  <main id="pScore" class="score"><div id="pSheet" class="sheet"><div id="pHead" class="head"></div><div id="pSys"></div></div></main>
+  <main id="pScore" class="score"><div id="pSheet" class="sheet"><div id="pHead" class="head"></div><div id="pSys"></div></div><div class="credit">EasyTab タブ譜エディタ ・ 作：エムデス（M-Death） ・ <a href="https://github.com/M-death/easytab">GitHub</a></div></main>
   <div class="pctl">
     <div class="row"><button id="pRew" aria-label="開始位置へ">⏮</button><button id="pPlay" class="big">▶</button><span id="pPos">開始: 1小節目（譜面をタップで変更）</span></div>
     <div class="row"><span>速度</span><span class="sp"><input type="range" id="pSpeed" min="25" max="150" step="5" value="100"></span><b id="pSpeedV">100%</b></div>
@@ -270,6 +272,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>カッコ</kbd><span>1番・2番カッコ。再生も記号どおりの順番で進みます</span>
     <kbd>Ctrl + ホイール</kbd><span>譜面の拡大・縮小</span>
   </div>
+  <p style="margin:14px 0 0;font-size:12px;color:#8a7a6e">EasyTab タブ譜エディタ ・ 作：エムデス（M-Death） ・ © 2026 ・ <a href="https://github.com/M-death/easytab" style="color:inherit">github.com/M-death/easytab</a></p>
   <div class="btns"><button data-close class="primary">閉じる</button></div>
 </div></div>
 
