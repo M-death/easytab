@@ -113,6 +113,11 @@ svg.sys{display:block;max-width:100%;height:auto}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chips button{border:1px solid #cfc4b8;background:#fff;border-radius:16px;padding:5px 12px;cursor:pointer;min-height:34px;font-weight:700}
 .chips button:hover{background:#f1ebe4}
+.chips button.sel{background:#2b211c;color:#fff;border-color:#2b211c}
+.chips button:disabled{opacity:.4;cursor:default}
+.det-best{font-size:30px;font-weight:800;line-height:1.2}
+.det-err{color:#c0392b;font-weight:700}
+.det-alt{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .bar button.on{background:#6b4a36;border-color:var(--acc);color:#fff}
 .credit{text-align:center;font-size:12px;color:#8a7a6e;margin:14px 0 4px}
 .credit a{color:inherit}
@@ -193,7 +198,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <span class="csep"></span>
       <span class="clbl">コード</span><button id="cChord" title="C キー">ここにコードを置く（C）</button><span>今のコード：<b id="cNow">—</b></span>
       <span class="csep"></span>
-      <span class="clbl">和音判定</span><b id="cDetect">—</b>
+      <span class="clbl">和音判定</span><b id="cDetect">—</b><button id="cDet" title="小節・拍・選択範囲の音からコードを判定（Shift+←→で範囲選択）">範囲で判定…</button>
       <span class="csep"></span>
       <span class="clbl">スウィープ</span>
       <select id="swStr" aria-label="スウィープの弦数"><option value="3">3弦</option><option value="5" selected>5弦</option><option value="6">6弦</option><option value="7">7弦</option></select>
@@ -268,6 +273,22 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="btns"><button id="chDel">このコードを消す</button><button data-close>キャンセル</button><button id="chOk" class="primary">決定</button></div>
 </div></div>
 
+<div id="mDet" class="modal" hidden><div class="card" style="width:min(540px,100%)">
+  <h2>コード判定</h2>
+  <div class="chips" id="detRange" style="margin:0 0 10px">
+    <button data-r="col">この列</button><button data-r="beat">この拍</button><button data-r="bar">この小節</button><button data-r="sel">選択範囲</button>
+  </div>
+  <div id="detOut"></div>
+  <hr style="border:0;border-top:1px solid #e6ddd2;margin:16px 0 10px">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px">
+    <span>曲全体に自動で付ける：</span>
+    <select id="detUnit"><option value="bar">小節ごと</option><option value="half">2拍ごと</option><option value="beat">1拍ごと</option></select>
+    <button id="detAuto" style="border:1px solid #cfc4b8;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer;min-height:34px">実行</button>
+  </div>
+  <p style="margin:8px 0 0;font-size:12px;color:#8a7a6e">範囲は Shift＋←→ か Shift＋クリックで選べます。音が多すぎたり、1つの和音にまとまらない範囲は「判定できません」になります。</p>
+  <div class="btns"><button data-close>閉じる</button></div>
+</div></div>
+
 <div id="mEst" class="modal" hidden><div class="card" style="width:min(520px,100%)">
   <h2>この曲のスケール候補</h2>
   <p id="estNote" style="margin:0 0 10px;font-size:13px;color:#5c5047"></p>
@@ -312,6 +333,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>作曲モード</kbd><span>スケール・コード・指板を表示。スケール外の音は赤く表示（入力はできます）</span>
     <kbd>指板をクリック</kbd><span>その弦・フレットを入力。手の届く範囲が濃く、ルートは橙、コード構成音は青い輪</span>
     <kbd>C</kbd><span>カーソル位置にコードを置く（スケールの和音から選べます）</span>
+    <kbd>範囲で判定</kbd><span>この列／この拍／この小節／選択範囲（Shift＋←→）の音からコードを判定。曲全体に小節・2拍・1拍ごとに自動で付けることも可能</span>
     <kbd>曲から推定</kbd><span>曲に入っている音からスケールの候補を出す（一致率つき）</span>
     <kbd>指板の表示</kbd><span>音名／度数（1・♭3・5 など、スケールの主音から数えた位置）を切り替え</span>
     <kbd>スウィープ挿入</kbd><span>今のコードのアルペジオ（上り→下り、ピッキング記号付き）をカーソル位置に入れる</span>
@@ -403,7 +425,7 @@ const SCALES = [
 const CHORD_Q = [
   ['5',[0,7]], ['',[0,4,7]], ['m',[0,3,7]], ['7',[0,4,7,10]], ['m7',[0,3,7,10]], ['maj7',[0,4,7,11]],
   ['dim',[0,3,6]], ['sus4',[0,5,7]], ['sus2',[0,2,7]], ['aug',[0,4,8]], ['m7b5',[0,3,6,10]], ['dim7',[0,3,6,9]],
-  ['6',[0,4,7,9]], ['m6',[0,3,7,9]], ['add9',[0,2,4,7]], ['madd9',[0,2,3,7]], ['9',[0,2,4,7,10]], ['m9',[0,2,3,7,10]], ['mM7',[0,3,7,11]], ['7sus4',[0,5,7,10]],
+  ['6',[0,4,7,9]], ['m6',[0,3,7,9]], ['add9',[0,2,4,7]], ['madd9',[0,2,3,7]], ['9',[0,2,4,7,10]], ['m9',[0,2,3,7,10]], ['mM7',[0,3,7,11]], ['7sus4',[0,5,7,10]], ['m7(11)',[0,3,5,7,10]],
 ];
 const PC = {C:0, D:2, E:4, F:5, G:7, A:9, B:11};
 function parseChord(name){
@@ -595,6 +617,7 @@ function render(song, o){
       else if (q.b.sum < q.b.cap && q.b.sum > 0 && q.b.mi < lastMi) fill = 'rgba(240,190,40,.18)';
       if (fill) P.push(`<rect x="${q.mx0}" y="${staffTop - gap * .5}" width="${q.mx1 - q.mx0}" height="${staffH + gap}" fill="${fill}"/>`);
     }
+    if (o.sel) for (const key of o.sel){ const p = pos[key]; if (p && p.si === si && !p.slot) P.push(`<rect x="${p.x0}" y="${staffTop - gap * .6}" width="${p.w}" height="${staffH + gap * 1.2}" fill="rgba(70,160,90,.20)"/>`); }
     if (cur && msys[cur.mi] === si){
       const p = pos[cur.mi + ':' + cur.ei];
       if (p) P.push(`<rect x="${p.x0}" y="${staffTop - gap * .6}" width="${p.w}" height="${staffH + gap * 1.2}" fill="#dce8fd" rx="${fs * .15}"/>`);
@@ -1315,7 +1338,7 @@ async function delMeasure(){
 }
 function copyMeasure(){ clip = JSON.stringify(curM()); toast((cur.mi + 1) + '小節目をコピーしました'); }
 function pasteMeasure(){ if (!clip) return toast('コピーした小節がありません'); snap(); song.measures.splice(cur.mi + 1, 0, JSON.parse(clip)); cur.mi++; cur.ei = 0; changed(); }
-function jumpMeasure(d){ cur.mi = Math.max(0, Math.min(song.measures.length - 1, cur.mi + d)); cur.ei = 0; resetT(); clampCur(); renderEd(true); }
+function jumpMeasure(d){ selA = null; cur.mi = Math.max(0, Math.min(song.measures.length - 1, cur.mi + d)); cur.ei = 0; resetT(); clampCur(); renderEd(true); }
 function toggleNoteMark(k){
   const e = curE(), nd = e && e.n[cur.s]; if (!nd) return toast('数字のある場所で使えます');
   snap(); nd.m = toggleIn(nd.m || [], k); if (!nd.m.length) delete nd.m; changed();
@@ -1327,7 +1350,7 @@ function toggleEvMark(k){
 /* render + status */
 function renderEd(scroll){
   const sheet = $('#sheet'), w = Math.max(360, sheet.clientWidth - 40);
-  lay = render(song, {width: w, zoom, cursor: cur, scale: compOn ? scalePcs(song.comp) : null});
+  lay = render(song, {width: w, zoom, cursor: cur, sel: selKeys(), scale: compOn ? scalePcs(song.comp) : null});
   $('#head').innerHTML = headHTML(song);
   $('#systems').innerHTML = lay.html;
   sysEls = [...$('#systems').querySelectorAll('svg.sys')];
@@ -1412,6 +1435,7 @@ function hitTest(ev, L){
 $('#systems').addEventListener('mousedown', ev => {
   if (ev.button !== 0) return;
   const h = hitTest(ev, lay); if (!h) return;
+  if (ev.shiftKey){ if (!selA) selA = {mi: cur.mi, ei: cur.ei}; } else selA = null;
   cur = {mi: h.mi, ei: h.ei, s: h.s}; resetT(); clampCur(); closeMenu(); renderEd(false);
 });
 /* context menu */
@@ -1478,16 +1502,18 @@ document.addEventListener('keydown', ev => {
   else if (k === '.' || k === 'Decimal'){ pendMod = (pendMod + 1) % 3; updStatus(); }
   else if (k === 'ArrowUp'){ cur.s = Math.max(0, cur.s - 1); fresh = false; renderEd(true); }
   else if (k === 'ArrowDown'){ cur.s = Math.min(song.strings - 1, cur.s + 1); fresh = false; renderEd(true); }
-  else if (k === 'ArrowRight'){ moveRight(); clampCur(); renderEd(true); }
-  else if (k === 'ArrowLeft'){ moveLeft(); clampCur(); renderEd(true); }
-  else if (k === 'Home'){ cur.ei = 0; resetT(); renderEd(true); }
-  else if (k === 'End'){ cur.ei = 999; resetT(); clampCur(); renderEd(true); }
+  else if (k === 'ArrowRight' || k === 'ArrowLeft'){
+    if (ev.shiftKey){ if (!selA) selA = {mi: cur.mi, ei: cur.ei}; } else selA = null;
+    k === 'ArrowRight' ? moveRight() : moveLeft(); clampCur(); renderEd(true);
+  }
+  else if (k === 'Home'){ cur.ei = 0; selA = null; resetT(); renderEd(true); }
+  else if (k === 'End'){ cur.ei = 999; selA = null; resetT(); clampCur(); renderEd(true); }
   else if (k === ' ' && ev.shiftKey) edToggle();
   else if (k === ' ') repeatPrev();
   else if (k === 'Backspace') backspace();
   else if (k === 'Delete') delEvent();
   else if (k === 'Insert') insEvent();
-  else if (k === 'Escape'){ closeMenu(); pendMod = 0; updStatus(); }
+  else if (k === 'Escape'){ closeMenu(); pendMod = 0; if (selA){ selA = null; renderEd(false); } else updStatus(); }
   else if (k === '?' || k === 'F1') openModal('#mHelp');
   else if (k.toLowerCase() === 'c' && !ev.shiftKey) openChord();
   else if (LETTER[k.toLowerCase()] && !ev.shiftKey){ const [t, mk] = LETTER[k.toLowerCase()]; t === 'n' ? toggleNoteMark(mk) : toggleEvMark(mk); }
@@ -1785,6 +1811,110 @@ $('#chOk').onclick = () => {
 $('#chIn').addEventListener('keydown', ev => { if (ev.key === 'Enter'){ ev.preventDefault(); $('#chOk').click(); } });
 $('#chDel').onclick = () => setChord('');
 $('#cChord').onclick = openChord;
+/* range selection + chord analysis */
+let selA = null;
+function selKeys(){
+  if (!selA) return null;
+  const {seq, idx} = seqOf(song);
+  const ka = idx[selA.mi + ':' + selA.ei], kb = idx[cur.mi + ':' + cur.ei];
+  const a = ka != null ? ka : (kb != null ? kb : null);
+  let b = kb != null ? kb : (cur.ei > 0 ? idx[cur.mi + ':' + (cur.ei - 1)] : null);
+  if (a == null || b == null) return null;
+  const lo = Math.min(a, b), hi = Math.max(a, b), out = new Set();
+  for (let k = lo; k <= hi; k++) out.add(seq[k][0] + ':' + seq[k][1]);
+  return out;
+}
+const beatLen = ts => ts[1] === 8 ? (ts[0] % 3 === 0 ? 72 : 48) : 192 / ts[1];
+function collect(mi, t0, t1){   // midi -> weight for notes overlapping [t0,t1) in measure mi
+  const w = new Map(), m = song.measures[mi]; let t = 0;
+  for (const e of m.events){
+    const d = evT(e), ov = Math.min(t + d, t1) - Math.max(t, t0);
+    if (ov > 0) for (const k in e.n){ if (+k >= song.strings || (e.n[k].m || []).includes('x')) continue; const md = song.tuning[k] + e.n[k].f; w.set(md, (w.get(md) || 0) + ov); }
+    t += d;
+  }
+  return w;
+}
+function analyzeChord(w){
+  const pw = new Array(12).fill(0); let total = 0, low = Infinity;
+  for (const [md, x] of w){ pw[md % 12] += x; total += x; if (md < low) low = md; }
+  const present = pw.map((x, i) => x > 0 ? i : -1).filter(i => i >= 0);
+  if (!present.length) return {error: 'この範囲には音がありません'};
+  if (present.length < 2) return {error: '音が1種類だけなので、コードは決められません（' + nn(present[0], song.flat) + ' の単音）'};
+  if (present.length >= 6) return {error: '音の種類が多すぎます（' + present.length + '種類：' + present.map(p => nn(p, song.flat)).join('・') + '）。範囲を短くしてみてください'};
+  const bass = low % 12, cands = [];
+  for (const r of present) for (const [q, iv] of CHORD_Q){
+    const tones = iv.map(i => (r + i) % 12), miss = tones.filter(t => !pw[t]);
+    if (miss.length > 1 || (miss.length === 1 && miss[0] !== (r + 7) % 12)) continue;
+    let cov = 0; tones.forEach(t => { cov += pw[t]; }); cov /= total;
+    const prior = ['5','','m','7','m7','maj7'].includes(q) ? 0 : q === 'm7(11)' ? .02 : .05;
+    const score = cov - miss.length * .12 - (iv.length - 3) * .015 - prior + (bass === r ? .04 + pw[bass] / total * .3 : 0) + pw[r] / total * .25;
+    const name = nn(r, song.flat) + q + (bass !== r && tones.includes(bass) ? '/' + nn(bass, song.flat) : '');
+    cands.push({name, cov, score, extra: present.filter(p => !tones.includes(p)).map(p => nn(p, song.flat))});
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const uniq = []; for (const c of cands) if (!uniq.some(u => u.name === c.name)) uniq.push(c);
+  if (!uniq.length || uniq[0].cov < .72) return {error: '1つのコードにまとまりません（音が多すぎるか、スケールの流れになっています）', near: uniq.slice(0, 3)};
+  return {best: uniq[0], alts: uniq.slice(1, 4).filter(c => c.cov >= .6)};
+}
+let detRange = 'bar';
+function rangeSpec(kind){
+  const m = curM(), t = curTick();
+  if (kind === 'col'){ const e = curE(); if (!e) return null; return {parts: [[cur.mi, t, t + evT(e)]], at: [cur.mi, t], label: (cur.mi + 1) + '小節目のこの列'}; }
+  if (kind === 'beat'){ const bl = beatLen(m.ts), b0 = Math.floor(t / bl) * bl; return {parts: [[cur.mi, b0, b0 + bl]], at: [cur.mi, b0], label: (cur.mi + 1) + '小節目 ' + (b0 / bl + 1) + '拍目'}; }
+  if (kind === 'bar') return {parts: [[cur.mi, 0, 1e9]], at: [cur.mi, 0], label: (cur.mi + 1) + '小節目'};
+  const keys = selKeys(); if (!keys) return null;
+  const by = {}; for (const key of keys){ const [mi, ei] = key.split(':').map(Number); (by[mi] = by[mi] || []).push(ei); }
+  const parts = Object.keys(by).map(Number).sort((a, b) => a - b).map(mi => {
+    const evs = song.measures[mi].events, st = []; let a = 0; evs.forEach(e => { st.push(a); a += evT(e); });
+    const lo = Math.min(...by[mi]), hi = Math.max(...by[mi]); return [mi, st[lo], st[hi] + evT(evs[hi])];
+  });
+  return {parts, at: [parts[0][0], parts[0][1]], label: '選択範囲（' + keys.size + '音）'};
+}
+function placeChordAt(mi, tick, name){ snap(); const m = song.measures[mi]; if (!m.ch) m.ch = {}; m.ch[tick] = name; changed(); toast(name + ' を置きました'); }
+function runDetect(){
+  document.querySelectorAll('#detRange button').forEach(b => { b.classList.toggle('sel', b.dataset.r === detRange); if (b.dataset.r === 'sel') b.disabled = !selKeys(); });
+  const out = $('#detOut'); out.innerHTML = '';
+  const sp = rangeSpec(detRange);
+  const head = document.createElement('div'); head.style.cssText = 'font-size:13px;color:#7a6a5e;margin-bottom:4px';
+  if (!sp){ head.textContent = detRange === 'sel' ? '範囲が選ばれていません（Shift＋←→ で選択）' : 'ここには音がありません'; out.appendChild(head); return; }
+  head.textContent = sp.label; out.appendChild(head);
+  const w = new Map(); sp.parts.forEach(([mi, a, b]) => { for (const [md, x] of collect(mi, a, b)) w.set(md, (w.get(md) || 0) + x); });
+  const r = analyzeChord(w);
+  if (r.error){
+    const e = document.createElement('div'); e.className = 'det-err'; e.textContent = '判定できません：' + r.error; out.appendChild(e);
+    if (r.near && r.near.length){ const n2 = document.createElement('div'); n2.style.cssText = 'font-size:12px;color:#8a7a6e;margin-top:6px'; n2.textContent = '近いもの：' + r.near.map(c => c.name + '（' + Math.round(c.cov * 100) + '%）').join('、'); out.appendChild(n2); }
+    return;
+  }
+  const best = document.createElement('div'); best.className = 'det-best'; best.textContent = r.best.name; out.appendChild(best);
+  const info = document.createElement('div'); info.style.cssText = 'font-size:13px;color:#5c5047';
+  info.textContent = 'コードの音が占める割合 ' + Math.round(r.best.cov * 100) + '%' + (r.best.extra.length ? '　それ以外の音（経過音など）：' + r.best.extra.join('・') : '');
+  out.appendChild(info);
+  const row = document.createElement('div'); row.className = 'det-alt chips';
+  const mk = (txt, fn, primary) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = fn; if (primary) b.classList.add('sel'); row.appendChild(b); };
+  mk(r.best.name + ' をここに置く', () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], r.best.name); }, true);
+  r.alts.forEach(c => mk(c.name + '（' + Math.round(c.cov * 100) + '%）を置く', () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], c.name); }));
+  out.appendChild(row);
+}
+$('#detRange').addEventListener('click', ev => { const b = ev.target.closest('button[data-r]'); if (!b || b.disabled) return; detRange = b.dataset.r; runDetect(); });
+$('#cDet').onclick = () => { detRange = selKeys() ? 'sel' : 'bar'; runDetect(); openModal('#mDet'); };
+$('#detAuto').onclick = async () => {
+  closeModal('#mDet');
+  if (!(await ask('曲全体のコードを自動で付け直します。\n今あるコードは置き換わります（Ctrl+Zで戻せます）。'))) return;
+  snap();
+  const unit = $('#detUnit').value; let placed = 0, failed = 0, prev = null;
+  song.measures.forEach((m, mi) => {
+    delete m.ch;
+    if (!m.events.length) return;
+    const cap = Math.max(capT(m.ts), sumT(m)), bl = beatLen(m.ts), step = unit === 'bar' ? cap : unit === 'half' ? bl * 2 : bl;
+    for (let t = 0; t < cap; t += step){
+      const w = collect(mi, t, Math.min(cap, t + step)); if (!w.size) continue;
+      const r = analyzeChord(w);
+      if (r.error){ failed++; continue; }
+      if (r.best.name !== prev){ if (!m.ch) m.ch = {}; m.ch[t] = r.best.name; prev = r.best.name; placed++; }
+    }
+  });
+  changed(); toast(placed + 'か所にコードを付けました' + (failed ? '（判定できなかった区間：' + failed + '）' : ''));
+};
 /* sweep arpeggio */
 function sweepShape(ch, nStr){
   const n = song.strings, strs = [];
