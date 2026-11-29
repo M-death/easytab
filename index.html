@@ -20,6 +20,7 @@
 :root{color-scheme:light dark;--bar:#2b211c;--bar2:#3b2e27;--line:#574740;--barInk:#f3ebe4;--acc:#e07a3a;--blue:#2f6fde;--paper:#fffdf8;--desk:light-dark(#e6e0d8,#171310);--ink:#1d1a17}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--desk);color:var(--ink);font:14px/1.45 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;overflow:hidden}
 .view{display:flex;flex-direction:column;height:100%}
@@ -144,6 +145,14 @@ svg.sys{display:block;max-width:100%;height:auto}
     </div>
     <div class="grp">
       <button id="bInfo">曲情報</button>
+      <button id="bTwin" title="Gt.1とGt.2の2本で書く">ツインギター</button>
+      <span id="twinCtl" class="grp" hidden style="border:0;padding:0">
+        <button id="bP1" title="Tabで切り替え">Gt.1</button><button id="bP2" title="Tabで切り替え">Gt.2</button>
+        <select id="twView" aria-label="表示"><option value="stack">2段で表示</option><option value="single">編集中だけ表示</option></select>
+        <select id="twMute" aria-label="鳴らすギター"><option value="none">両方鳴らす</option><option value="1">Gt.1だけ鳴らす</option><option value="2">Gt.2だけ鳴らす</option></select>
+        <button id="bCopy12" title="Gt.1の内容をGt.2に写す（ハモり作りの下書きに）">Gt.1→Gt.2 コピー</button>
+      </span>
+      <span class="lbl" id="tunFor"></span>
       <select id="selStrings" aria-label="弦の数"><option value="6">6弦</option><option value="7">7弦</option></select>
       <select id="selTuning" aria-label="チューニング"></select>
     </div>
@@ -234,6 +243,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <label><input type="checkbox" id="pMetro">メトロノーム</label>
       <label><input type="checkbox" id="pCount">カウント</label>
       <label id="pAccL" hidden><input type="checkbox" id="pAcc" checked>伴奏</label>
+      <select id="pMute" hidden aria-label="鳴らすギター" style="background:#1d1612;border:1px solid var(--line);border-radius:6px;color:var(--barInk);padding:6px;font-size:15px"><option value="none">Gt.1＋Gt.2</option><option value="1">Gt.1だけ</option><option value="2">Gt.2だけ</option></select>
       <span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><label><input type="checkbox" id="pLoop">ループ</label>
       <input id="pLA" type="number" min="1" value="1" aria-label="ループ開始小節"><span>〜</span><input id="pLB" type="number" min="1" value="4" aria-label="ループ終了小節"></span>
     </div>
@@ -362,6 +372,10 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>T L</kbd><span>タイ / スラー</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
+    <h3>ツインギター</h3>
+    <kbd>ツインギター</kbd><span>Gt.1とGt.2の2本で書く。それぞれ弦数・チューニングを変えられます（弦数・チューニングの欄は編集中のギターに効きます）</span>
+    <kbd>Tab</kbd><span>編集するギターを切り替え（段をクリックしても切り替わります）</span>
+    <kbd>再生</kbd><span>Gt.1は左、Gt.2は右から鳴ります。片方だけ鳴らすこともできます</span>
     <h3>作曲モード</h3>
     <kbd>作曲モード</kbd><span>スケール・コード・指板を表示。スケール外の音は赤く表示（入力はできます）</span>
     <kbd>指板をクリック</kbd><span>その弦・フレットを入力。手の届く範囲が濃く、ルートは橙、コード構成音は青い輪</span>
@@ -391,7 +405,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.6.3';
+const APP_VERSION = '1.7.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -516,6 +530,24 @@ const toggleIn = (arr, k) => {
   return r;
 };
 
+function normEv(e){
+  const ev = {d: DT[e && e.d] ? e.d : 8, dot: !!(e && e.dot), n:{}};
+  if (e && e.t && !ev.dot) ev.t = true;
+  if (e && e.n) for (const k in e.n){
+    const ks = +k, nd = e.n[k];
+    if (!(ks >= 0 && ks < 7) || !nd || !Number.isFinite(+nd.f)) continue;
+    ev.n[String(ks)] = {f: Math.max(0, Math.min(36, Math.round(+nd.f)))};
+    if (Array.isArray(nd.m) && nd.m.length) ev.n[String(ks)].m = nd.m.filter(x => typeof x === 'string').slice(0, 8);
+  }
+  if (e && Array.isArray(e.m) && e.m.length) ev.m = e.m.filter(x => typeof x === 'string').slice(0, 8);
+  return ev;
+}
+function normTun(o, strings){
+  const def = strings === 7 ? [64,59,55,50,45,40,35] : [64,59,55,50,45,40];
+  const t = Array.isArray(o.tuning) && o.tuning.length >= strings ? o.tuning.slice(0, 7).map(v => Math.max(20, Math.min(90, Number(v) || 40))) : def.slice();
+  while (t.length < strings) t.push(def[t.length]);
+  return t;
+}
 function normalize(o){
   if (!o || typeof o !== 'object' || !Array.isArray(o.measures)) throw new Error('EasyTab形式のファイルではありません');
   const s = newSong();
@@ -531,18 +563,8 @@ function normalize(o){
   s.measures = o.measures.map(m => {
     const mm = {
     ts: Array.isArray(m && m.ts) ? [Math.max(1, Math.min(32, m.ts[0] | 0 || 4)), [2,4,8,16].includes(m.ts[1] | 0) ? m.ts[1] | 0 : 4] : [4,4],
-    events: ((m && m.events) || []).map(e => {
-      const ev = {d: DT[e && e.d] ? e.d : 8, dot: !!(e && e.dot), n:{}};
-      if (e && e.t && !ev.dot) ev.t = true;
-      if (e && e.n) for (const k in e.n){
-        const ks = +k, nd = e.n[k];
-        if (!(ks >= 0 && ks < 7) || !nd || !Number.isFinite(+nd.f)) continue;
-        ev.n[String(ks)] = {f: Math.max(0, Math.min(36, Math.round(+nd.f)))};
-        if (Array.isArray(nd.m) && nd.m.length) ev.n[String(ks)].m = nd.m.filter(x => typeof x === 'string').slice(0, 8);
-      }
-      if (e && Array.isArray(e.m) && e.m.length) ev.m = e.m.filter(x => typeof x === 'string').slice(0, 8);
-      return ev;
-    })};
+    events: ((m && m.events) || []).map(normEv)};
+    if (m && Array.isArray(m.e2) && m.e2.length) mm.e2 = m.e2.map(normEv);
     if (m && m.rs) mm.rs = true;
     if (m && m.re) mm.re = Math.max(2, Math.min(16, m.re | 0 || 2));
     if (m && m.ch && typeof m.ch === 'object'){ const c = {}; for (const k in m.ch){ const t = Math.round(+k); if (t >= 0 && t < 4096 && typeof m.ch[k] === 'string' && m.ch[k].trim()) c[t] = m.ch[k].trim().slice(0, 16); } if (Object.keys(c).length) mm.ch = c; }
@@ -554,6 +576,10 @@ function normalize(o){
   if (o.acc && typeof o.acc === 'object'){
     const a = o.acc, cl = (v, d) => Number.isFinite(+v) ? Math.max(0, Math.min(1.5, +v)) : d;
     s.acc = {bass: ['off','guitar','beat','half'].includes(a.bass) ? a.bass : 'off', drums: DRUM_GENRES.some(g => g.id === a.drums) ? a.drums : 'off', fill4: !!a.fill4, bassVol: cl(a.bassVol, .8), drumVol: cl(a.drumVol, .8)};
+  }
+  if (o.gt2 && typeof o.gt2 === 'object'){
+    const g = o.gt2, st = g.strings === 7 ? 7 : 6;
+    s.gt2 = {on: !!g.on, strings: st, tuning: normTun(g, st), tuningId: typeof g.tuningId === 'string' ? g.tuningId : 'custom', flat: !!g.flat, mute: ['none','1','2'].includes(g.mute) ? g.mute : 'none', view: g.view === 'single' ? 'single' : 'stack'};
   }
   if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   return s;
@@ -572,7 +598,46 @@ function nextOnString(song, seq, k, s){
   }
   return null;
 }
-function lastFilled(song){ let l = song.measures.length - 1; while (l > 0 && !song.measures[l].events.length) l--; return l; }
+function lastFilled(song){
+  const tw = song.gt2 && song.gt2.on, has = m => m.events.length || (tw && m.e2 && m.e2.length);
+  let l = song.measures.length - 1; while (l > 0 && !has(song.measures[l])) l--; return l;
+}
+/* ---- twin guitar: a "view" of the document for part p (0 = Gt.1, 1 = Gt.2) ---- */
+const _mp = new WeakMap(), _unwrap = new WeakMap();
+const PART_KEYS = ['strings', 'tuning', 'tuningId', 'flat'];
+function mProxy(m){
+  let px = _mp.get(m);
+  if (!px){
+    px = new Proxy(m, {
+      get(t, k){ if (k === 'events'){ if (!t.e2) t.e2 = []; return t.e2; } return t[k]; },
+      set(t, k, v){ if (k === 'events') t.e2 = v; else t[k] = v; return true; },
+      deleteProperty(t, k){ if (k === 'events') t.e2 = []; else delete t[k]; return true; },
+      has(t, k){ return k === 'events' || k in t; }
+    });
+    _mp.set(m, px); _unwrap.set(px, m);
+  }
+  return px;
+}
+function toDocM(v){
+  if (v && typeof v === 'object'){
+    if (_unwrap.has(v)) return _unwrap.get(v);
+    if (!Object.prototype.hasOwnProperty.call(v, 'e2')){ const {events, ...rest} = v; return Object.assign(rest, {events: [], e2: events || []}); }
+  }
+  return v;
+}
+function makeView(doc, p){
+  if (!p || !doc.gt2) return doc;
+  const g = doc.gt2;
+  const arr = new Proxy(doc.measures, {
+    get(t, k, r){ if (typeof k === 'string' && /^\d+$/.test(k)){ const m = t[k]; return m && typeof m === 'object' ? mProxy(m) : m; } return Reflect.get(t, k, r); },
+    set(t, k, v){ if (typeof k === 'string' && /^\d+$/.test(k)) t[k] = toDocM(v); else t[k] = v; return true; }
+  });
+  return new Proxy(doc, {
+    get(t, k){ if (k === 'measures') return arr; if (PART_KEYS.includes(k)) return g[k]; return t[k]; },
+    set(t, k, v){ if (PART_KEYS.includes(k)) g[k] = v; else t[k] = v; return true; }
+  });
+}
+const twinOn = d => !!(d && d.gt2 && d.gt2.on);
 /* expand repeats / endings into the order measures are played */
 function playOrder(song){
   const ms = song.measures, last = lastFilled(song), order = [];
@@ -600,11 +665,33 @@ function tuningLabel(song){
   for (let s = song.strings - 1; s >= 0; s--) names.push(nn(song.tuning[s], song.flat));
   return (t ? (song.strings === 7 ? '7弦 ' : '') + t.name : (song.strings + '弦 カスタム')) + '（' + names.join(' ') + '）';
 }
+function tuningText(d){ return twinOn(d) ? 'Gt.1 ' + tuningLabel(makeView(d, 0)) + '　Gt.2 ' + tuningLabel(makeView(d, 1)) : tuningLabel(d); }
+function renderDoc(d, o){
+  if (!twinOn(d)) return render(d, o);
+  const act = o.active || 0, views = [makeView(d, 0), makeView(d, 1)], names = ['Gt.1', 'Gt.2'];
+  if (d.gt2.view === 'single' && !o.forceStack){
+    const L = render(views[act], Object.assign({}, o, {label: names[act], labelActive: true}));
+    return L;
+  }
+  const base = Object.assign({}, o, {cursor: null, sel: null, widthsOnly: true});
+  const wa = render(views[0], base), wb = render(views[1], base), widths = wa.map((w, i) => Math.max(w, wb[i] || 0));
+  const Ls = views.map((v, p) => render(v, Object.assign({}, o, {widths, label: names[p], labelActive: p === act, secondary: p === 1, cursor: p === act ? o.cursor : null, sel: p === act ? o.sel : null})));
+  const H0 = Ls[0].sysH, H1 = Ls[1].sysH, svgs = [];
+  const inner = (svg, p) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('class="hl"', 'class="hl hl' + p + '"');
+  const wOf = svg => +(svg.match(/viewBox="0 0 ([\d.]+)/) || [0, 0])[1];
+  for (let si = 0; si < Ls[0].svgs.length; si++){
+    const a = Ls[0].svgs[si], b = Ls[1].svgs[si] || '<svg></svg>', W = Math.max(wOf(a), wOf(b)), H = H0 + H1;
+    svgs.push(`<svg class="sys" data-si="${si}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><g>${inner(a, 0)}</g><g transform="translate(0,${H0})">${inner(b, 1)}</g><line x1="${o.zoom * 6}" x2="${W - o.zoom * 6}" y1="${H0}" y2="${H0}" stroke="#eee5db" stroke-width="1"/></svg>`);
+  }
+  const L = Ls[act];
+  return {html: svgs.join(''), svgs, pos: L.pos, msys: Ls[0].msys, fs: L.fs, gap: L.gap, staffTop: L.staffTop + (act ? H0 : 0), sysH: H0 + H1, hlSel: '.hl' + act,
+    parts: [{pos: Ls[0].pos, yOff: 0, staffTop: Ls[0].staffTop, gap: Ls[0].gap, h: H0}, {pos: Ls[1].pos, yOff: H0, staffTop: Ls[1].staffTop, gap: Ls[1].gap, h: H1}]};
+}
 function headHTML(song){
   const i = song.info;
   return `<div class="h-title">${esc(i.title || '無題')}</div>
   <div class="h-artist">${esc(i.artist || '')}</div>
-  <div class="h-meta"><span>♩ = ${esc(i.tempo)}${i.capo ? '　' + esc(i.capo) : ''}</span><span>チューニング：${esc(tuningLabel(song))}</span></div>
+  <div class="h-meta"><span>♩ = ${esc(i.tempo)}${i.capo ? '　' + esc(i.capo) : ''}</span><span>チューニング：${esc(tuningText(song))}</span></div>
   ${i.memo ? `<div class="h-memo">${esc(i.memo)}</div>` : ''}`;
 }
 
@@ -614,7 +701,8 @@ function headHTML(song){
 function render(song, o){
   const z = o.zoom || 1, fs = 14 * z, gap = fs * 1.4, n = song.strings, staffH = gap * (n - 1);
   const hasCh = song.measures.some(m => m.ch && Object.keys(m.ch).length);
-  const topA = fs * (hasCh ? 5.5 : 4.7), botA = fs * 3.7, sysH = topA + staffH + botA;
+  const sec = !!o.secondary;
+  const topA = fs * (sec ? 3.4 : hasCh ? 5.5 : 4.7), botA = fs * 3.7, sysH = topA + staffH + botA;
   const tint = o.scale || null;
   const labelW = fs * 1.9, padX = fs * 0.4, W = Math.max(320, o.width);
   const ms = song.measures, cur = o.cursor, ro = !!o.readOnly, lastMi = ms.length - 1;
@@ -628,9 +716,17 @@ function render(song, o){
     let slotW = 0;
     if (!ro && sum < cap) slotW = fs * 1.9;
     if (!m.events.length) slotW = Math.max(slotW, fs * 3.2);
-    const inner = ews.reduce((a, b) => a + b, 0);
-    return {mi, showTs, tsW, rsW, reW, cap, sum, ews, slotW, w: rsW + tsW + fs * 0.55 + inner + slotW + reW + fs * 0.45};
+    let inner = ews.reduce((a, b) => a + b, 0);
+    let w = rsW + tsW + fs * 0.55 + inner + slotW + reW + fs * 0.45;
+    const fw = o.widths && o.widths[mi];
+    if (fw && fw > w + .01){
+      const extra = fw - w;
+      if (inner > 0){ const f = (inner + extra) / inner; for (let i = 0; i < ews.length; i++) ews[i] *= f; inner += extra; } else slotW += extra;
+      w = fw;
+    }
+    return {mi, showTs, tsW, rsW, reW, cap, sum, ews, slotW, w};
   });
+  if (o.widthsOnly) return boxes.map(b => b.w);
   const xS = padX + labelW, avail = W - padX - xS;
   const systems = []; let c = [], u = 0;
   for (const b of boxes){ if (c.length && u + b.w > avail){ systems.push(c); c = []; u = 0; } c.push(b); u += b.w; }
@@ -668,6 +764,7 @@ function render(song, o){
     for (let s = 0; s < n; s++) P.push(`<line x1="${xS}" x2="${xE}" y1="${Y(s)}" y2="${Y(s)}" stroke="#666" stroke-width="${Math.max(.7, fs * .055)}"/>`);
     for (let s = 0; s < n; s++) P.push(`<text x="${padX + labelW * .42}" y="${Y(s)}" dy=".35em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${fs * .78}" fill="#8a5a3c">${esc(nn(song.tuning[s], song.flat))}</text>`);
     const bw = Math.max(.9, fs * .07);
+    if (o.label) P.push(`<text x="${padX}" y="${staffTop - gap * .9}" font-family="${FN_}" font-weight="800" font-size="${fs * .62}" fill="${o.labelActive ? '#2f6fde' : '#8a7a6e'}">${esc(o.label)}</text>`);
     P.push(`<line x1="${xS}" x2="${xS}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${bw}"/>`);
     const sysEvs = [];
     const r1 = staffTop - fs * .95, r2 = staffTop - fs * 1.8, r3 = staffTop - fs * 2.75;
@@ -679,7 +776,7 @@ function render(song, o){
     for (const q of mq){
       const {b, m} = q;
       if (m.rs){ const x0 = q.mx0; P.push(vline(x0 + fs * .12, fs * .22) + vline(x0 + fs * .42, bw) + repDots(x0 + fs * .68)); }
-      if (m.vo){
+      if (m.vo && !sec){
         const vy = staffTop - fs * (hasCh ? 4.95 : 4.15), cont = voKey(ms[b.mi - 1]) === voKey(m) && msys[b.mi - 1] === si;
         const xa = cont ? q.mx0 : q.mx0 + fs * .15, xb = m.re || voKey(ms[b.mi + 1]) !== voKey(m) ? q.mx1 - fs * .15 : q.mx1;
         P.push(`<line x1="${xa}" x2="${xb}" y1="${vy}" y2="${vy}" stroke="#222" stroke-width="${bw}"/>`);
@@ -697,7 +794,7 @@ function render(song, o){
         P.push(`<line x1="${q.mx1 - fs * .32}" x2="${q.mx1 - fs * .32}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${bw}"/>`);
         P.push(`<line x1="${q.mx1 - fs * .1}" x2="${q.mx1 - fs * .1}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${fs * .2}"/>`);
       } else P.push(`<line x1="${q.mx1}" x2="${q.mx1}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${bw}"/>`);
-      P.push(`<text x="${q.mx0 + fs * .12}" y="${staffTop - gap * .42}" font-size="${fs * .55}" fill="#9a8a7e" font-family="${FN_}">${b.mi + 1}${m.dr && !ro ? ' · ' + ({none:'ドラムなし', fill:'フィル', crash:'クラッシュ'})[m.dr] : ''}</text>`);
+      if (!sec) P.push(`<text x="${q.mx0 + fs * .12}" y="${staffTop - gap * .42}" font-size="${fs * .55}" fill="#9a8a7e" font-family="${FN_}">${b.mi + 1}${m.dr && !ro ? ' · ' + ({none:'ドラムなし', fill:'フィル', crash:'クラッシュ'})[m.dr] : ''}</text>`);
       if (b.showTs){
         const tf = Math.min(staffH * .5, fs * 2.3), tx = q.mx0 + (b.rsW + b.tsW / 2) * k + fs * .12, mid = staffTop + staffH / 2;
         P.push(`<g font-family="${FN_}" font-weight="800" font-size="${tf}" text-anchor="middle" fill="#1d1a17" stroke="${PAPER}" stroke-width="${tf * .18}" paint-order="stroke"><text x="${tx}" y="${mid - tf * .06}">${m.ts[0]}</text><text x="${tx}" y="${mid + tf * .8}">${m.ts[1]}</text></g>`);
@@ -771,7 +868,7 @@ function render(song, o){
         sysEvs.push({p, pm: em.includes('pm')});
         rh.push({p, st, e}); st += evT(e);
       });
-      if (m.ch){
+      if (m.ch && !sec){
         const starts = []; let acc = 0; m.events.forEach((e, ei) => { starts.push([acc, ei]); acc += evT(e); });
         for (const tk in m.ch){
           const t = +tk; let x = null;
@@ -1083,7 +1180,7 @@ function buildTimeline(song, o){
       }
       items.push(it); t += et;
     });
-    const len = Math.max(t, cap);
+    const len = o.mlen ? o.mlen(mi, t, cap) : Math.max(t, cap);
     if (useBass || useDrums){
       const chs = m.ch ? Object.keys(m.ch).map(Number).sort((a, b) => a - b) : [];
       const chordAtT = tt => { let nm = lastChord; for (const k of chs) if (k <= tt) nm = m.ch[k]; return nm; };
@@ -1119,10 +1216,20 @@ class Player {
   start(song, o){
     this.stop(true);
     const ctx = this.eng.init();
-    const tl = this.tl = buildTimeline(song, o); this.o = o;
+    let tl;
+    if (twinOn(song)){
+      const v0 = makeView(song, 0), v1 = makeView(song, 1);
+      const mlen = (mi, t, cap) => Math.max(cap, sumT(song.measures[mi]), sumT(v1.measures[mi]));
+      const A = buildTimeline(v0, Object.assign({}, o, {mlen})), B = buildTimeline(v1, Object.assign({}, o, {mlen, noAcc: true}));
+      const items = A.items.map(it => Object.assign(it, {part: 0})).concat(B.items.map(it => Object.assign(it, {part: 1}))).sort((a, b) => a.t - b.t);
+      tl = Object.assign({}, A, {items, total: Math.max(A.total, B.total), hl: items.filter(it => it.part === (o.active || 0))});
+    } else tl = buildTimeline(song, o);
+    this.tl = tl; this.o = o;
     const need = new Set(); tl.items.forEach(it => it.notes.forEach(n => need.add(n.midi)));
     need.forEach(m => this.eng.buf(m));
-    this.bus = ctx.createGain(); this.bus.connect(this.eng.toneIn());
+    this.bus = ctx.createGain(); this.bus2 = ctx.createGain();
+    if (twinOn(song) && ctx.createStereoPanner){ const p0 = ctx.createStereoPanner(), p1 = ctx.createStereoPanner(); p0.pan.value = -.45; p1.pan.value = .45; this.bus.connect(p0); p0.connect(this.eng.toneIn()); this.bus2.connect(p1); p1.connect(this.eng.toneIn()); }
+    else { this.bus.connect(this.eng.toneIn()); this.bus2.connect(this.eng.toneIn()); }
     this.cbus = ctx.createGain(); this.cbus.connect(this.eng.master);
     const now = ctx.currentTime + .12;
     let ci = 0;
@@ -1144,7 +1251,9 @@ class Player {
     for (let guard = 0; guard < 4; guard++){
       while (this.ii < tl.items.length && this.base + tl.items[this.ii].t < ahead){
         const it = tl.items[this.ii++], when = Math.max(this.base + it.t, ctx.currentTime + .005);
-        for (const nt of it.notes) this.eng.note(this.bus, when, nt);
+        const mu = this.o.mute;
+        if ((mu === '1' && it.part === 1) || (mu === '2' && it.part === 0)) continue;
+        for (const nt of it.notes) this.eng.note(it.part === 1 ? this.bus2 : this.bus, when, nt);
       }
       if (this.o.metro) while (this.ci < tl.clicks.length && this.base + tl.clicks[this.ci].t < ahead){
         const c = tl.clicks[this.ci++]; this.eng.click(this.cbus, Math.max(this.base + c.t, ctx.currentTime), c.acc);
@@ -1162,18 +1271,18 @@ class Player {
   }
   _tick(){
     if (!this.playing) return;
-    const now = this.eng.ctx.currentTime, tl = this.tl;
+    const now = this.eng.ctx.currentTime, tl = this.tl, hl = tl.hl || tl.items;
     while (this.bases.length > 1 && this.bases[1] <= now) this.bases.shift();
     const rel = now - this.bases[0];
     if (!this.o.loop && rel > tl.total + .3){ this.stop(); return; }
     let ix = -1;
-    if (rel >= 0){ let lo = 0, hi = tl.items.length - 1; while (lo <= hi){ const md = (lo + hi) >> 1; if (tl.items[md].t <= rel){ ix = md; lo = md + 1; } else hi = md - 1; } }
-    if (ix >= 0 && rel > tl.items[ix].t + tl.items[ix].dur + .02) ix = -1;
-    const key = ix >= 0 ? tl.items[ix].mi + ':' + tl.items[ix].ei : null;
+    if (rel >= 0){ let lo = 0, hi = hl.length - 1; while (lo <= hi){ const md = (lo + hi) >> 1; if (hl[md].t <= rel){ ix = md; lo = md + 1; } else hi = md - 1; } }
+    if (ix >= 0 && rel > hl[ix].t + hl[ix].dur + .02) ix = -1;
+    const key = ix >= 0 ? hl[ix].mi + ':' + hl[ix].ei : null;
     if (key !== this.lastKey){
       this.lastKey = key;
-      if (ix >= 0) this.curMi = tl.items[ix].mi;
-      this.onPos && this.onPos(ix >= 0 ? tl.items[ix].mi : null, ix >= 0 ? tl.items[ix].ei : null);
+      if (ix >= 0) this.curMi = hl[ix].mi;
+      this.onPos && this.onPos(ix >= 0 ? hl[ix].mi : null, ix >= 0 ? hl[ix].ei : null);
     }
     this.raf = requestAnimationFrame(() => this._tick());
   }
@@ -1181,9 +1290,9 @@ class Player {
     if (!this.playing) return;
     this.playing = false;
     clearInterval(this.timer); cancelAnimationFrame(this.raf);
-    const ctx = this.eng.ctx, bus = this.bus, cb = this.cbus, ab = this.abus;
-    try { bus.gain.setTargetAtTime(0, ctx.currentTime, .015); cb.gain.setTargetAtTime(0, ctx.currentTime, .01); ab.gain.setTargetAtTime(0, ctx.currentTime, .015); } catch (e) {}
-    setTimeout(() => { try { bus.disconnect(); cb.disconnect(); ab.disconnect(); } catch (e) {} }, 250);
+    const ctx = this.eng.ctx, bus = this.bus, cb = this.cbus, ab = this.abus, b2 = this.bus2;
+    try { bus.gain.setTargetAtTime(0, ctx.currentTime, .015); cb.gain.setTargetAtTime(0, ctx.currentTime, .01); ab.gain.setTargetAtTime(0, ctx.currentTime, .015); b2.gain.setTargetAtTime(0, ctx.currentTime, .015); } catch (e) {}
+    setTimeout(() => { try { bus.disconnect(); cb.disconnect(); ab.disconnect(); b2.disconnect(); } catch (e) {} }, 250);
     this.onPos && this.onPos(null, null);
     if (!silent && this.onStop) this.onStop();
   }
@@ -1258,7 +1367,7 @@ let cloud = null;
 async function cloudSave(song){
   if (!cloud) return;
   try {
-    await cloud.col.doc('song-' + song.id).set({kind:'song', title: song.info.title || '無題', updated: Date.now(), json: JSON.stringify(song)});
+    await cloud.col.doc('song-' + doc.id).set({kind:'song', title: doc.info.title || '無題', updated: Date.now(), json: JSON.stringify(doc)});
     toast('クラウドに保存しました（スマホ表示からも開けます）');
   } catch (e){ toast(e && e.code === 'quota_exceeded' ? '保存領域がいっぱいです。古い曲を削除してください' : 'クラウド保存に失敗しました（' + ((e && e.code) || 'error') + '）'); }
 }
@@ -1312,11 +1421,11 @@ function svgToCanvas(svg, scale){
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });
 }
-async function exportPDF(song, zoom){
+async function exportPDF(song, zoom, active){
   toast('PDFを作成中…');
   await loadJsPDF();
   const {jsPDF} = window.jspdf;
-  const LW = 760, lay = render(song, {width: LW, zoom, readOnly: true});
+  const LW = 760, lay = renderDoc(song, {width: LW, zoom, readOnly: true, active: active || 0});
   const doc = new jsPDF({unit:'mm', format:'a4', orientation:'portrait'});
   const M = 12, CW = 210 - M * 2, k = CW / LW, PH = 297;
   // header via canvas (keeps Japanese text)
@@ -1328,7 +1437,7 @@ async function exportPDF(song, zoom){
   const JF = '"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
   g.textAlign = 'center'; g.font = `800 26px ${JF}`; g.fillText(i.title || '無題', LW / 2, 30);
   g.textAlign = 'right'; g.font = `14px ${JF}`; g.fillStyle = '#333'; if (i.artist) g.fillText(i.artist, LW - 4, 50);
-  g.textAlign = 'left'; g.font = `13px ${JF}`; g.fillText('♩ = ' + i.tempo + (i.capo ? '　' + i.capo : '') + '　　チューニング：' + tuningLabel(song), 4, 64);
+  g.textAlign = 'left'; g.font = `13px ${JF}`; g.fillText('♩ = ' + i.tempo + (i.capo ? '　' + i.capo : '') + '　　チューニング：' + tuningText(song), 4, 64);
   g.fillStyle = '#555'; memoLines.forEach((l, ix) => g.fillText(l, 4, 84 + ix * 18));
   let y = M;
   doc.addImage(hc.toDataURL('image/png'), 'PNG', M, y, CW, hh * k); y += hh * k + 2;
@@ -1361,16 +1470,17 @@ function sampleSong(){
 /* =========================================================
    APP: editor
    ========================================================= */
-let song;
-try { const s = lsGet(LS_KEY); song = s ? normalize(JSON.parse(s)) : sampleSong(); } catch (e){ song = sampleSong(); }
+let doc, part = 0, song;
+function setDoc(d){ doc = d; if (!twinOn(doc)) part = 0; song = makeView(doc, part); }
+try { const s = lsGet(LS_KEY); setDoc(s ? normalize(JSON.parse(s)) : sampleSong()); } catch (e){ setDoc(sampleSong()); }
 let fileName = lsGet('easytab-filename') || '', dirty = lsGet('easytab-dirty') === '1';
 let cur = {mi:0, ei:0, s:0}, fresh = false, typed = [], pendMod = 0, lastDur = 8, zoom = 1.3, clip = null, lay = null, sysEls = [];
 const undoSt = [], redoSt = [];
 let saveT;
-function persist(){ clearTimeout(saveT); saveT = setTimeout(() => lsSet(LS_KEY, JSON.stringify(song)), 500); }
-function snap(){ undoSt.push(JSON.stringify({song, cur})); if (undoSt.length > 300) undoSt.shift(); redoSt.length = 0; }
-function undo(){ if (!undoSt.length) return toast('これ以上戻せません'); redoSt.push(JSON.stringify({song, cur})); const s = JSON.parse(undoSt.pop()); song = s.song; cur = s.cur; resetT(); changed(); }
-function redo(){ if (!redoSt.length) return; undoSt.push(JSON.stringify({song, cur})); const s = JSON.parse(redoSt.pop()); song = s.song; cur = s.cur; resetT(); changed(); }
+function persist(){ clearTimeout(saveT); saveT = setTimeout(() => lsSet(LS_KEY, JSON.stringify(doc)), 500); }
+function snap(){ undoSt.push(JSON.stringify({song: doc, cur, part})); if (undoSt.length > 300) undoSt.shift(); redoSt.length = 0; }
+function undo(){ if (!undoSt.length) return toast('これ以上戻せません'); redoSt.push(JSON.stringify({song: doc, cur, part})); const s = JSON.parse(undoSt.pop()); part = s.part || 0; setDoc(s.song); cur = s.cur; resetT(); changed(); }
+function redo(){ if (!redoSt.length) return; undoSt.push(JSON.stringify({song: doc, cur, part})); const s = JSON.parse(redoSt.pop()); part = s.part || 0; setDoc(s.song); cur = s.cur; resetT(); changed(); }
 const curM = () => song.measures[cur.mi];
 const curE = () => curM().events[cur.ei];
 const isFull = m => sumT(m) >= capT(m.ts);
@@ -1473,8 +1583,8 @@ async function delMeasure(){
   if (song.measures.length <= 1){ snap(); curM().events = []; cur.ei = 0; changed(); return; }
   snap(); song.measures.splice(cur.mi, 1); cur.ei = 0; changed(); toast((cur.mi + 1) + '小節目を削除しました（Ctrl+Zで戻せます）');
 }
-function copyMeasure(){ clip = JSON.stringify(curM()); toast((cur.mi + 1) + '小節目をコピーしました'); }
-function pasteMeasure(){ if (!clip) return toast('コピーした小節がありません'); snap(); song.measures.splice(cur.mi + 1, 0, JSON.parse(clip)); cur.mi++; cur.ei = 0; changed(); }
+function copyMeasure(){ clip = JSON.stringify(doc.measures[cur.mi]); toast((cur.mi + 1) + '小節目をコピーしました'); }
+function pasteMeasure(){ if (!clip) return toast('コピーした小節がありません'); snap(); doc.measures.splice(cur.mi + 1, 0, JSON.parse(clip)); cur.mi++; cur.ei = 0; changed(); }
 function jumpMeasure(d){ selA = null; cur.mi = Math.max(0, Math.min(song.measures.length - 1, cur.mi + d)); cur.ei = 0; resetT(); clampCur(); renderEd(true); }
 function toggleNoteMark(k){
   const e = curE(), nd = e && e.n[cur.s]; if (!nd) return toast('数字のある場所で使えます');
@@ -1487,11 +1597,11 @@ function toggleEvMark(k){
 /* render + status */
 function renderEd(scroll){
   const sheet = $('#sheet'), w = Math.max(360, sheet.clientWidth - 40);
-  lay = render(song, {width: w, zoom, cursor: cur, sel: selKeys(), scale: compOn ? scalePcs(song.comp) : null});
-  $('#head').innerHTML = headHTML(song);
+  lay = renderDoc(doc, {width: w, zoom, cursor: cur, sel: selKeys(), active: part, scale: compOn ? scalePcs(song.comp) : null});
+  $('#head').innerHTML = headHTML(doc);
   $('#systems').innerHTML = lay.html;
   sysEls = [...$('#systems').querySelectorAll('svg.sys')];
-  updStatus(); syncControls(); updAccBtn(); if (compOn) renderComp();
+  updStatus(); syncControls(); updAccBtn(); syncTwin(); if (compOn) renderComp();
   if (lastPos) showPlayhead(lastPos[0], lastPos[1], false);
   if (scroll) ensureVisible(sysEls[lay.msys[cur.mi]]);
 }
@@ -1506,7 +1616,7 @@ function updStatus(){
   const m = curM(), unit = 192 / m.ts[1], e = curE();
   const dn = e ? (DUR_NAME[e.d] + (e.dot ? '（付点）' : e.t ? '（3連）' : '') + (hasN(e) ? '' : ' 休符')) : '未入力';
   const fill = sumT(m) / unit;
-  $('#status').innerHTML = `<span>弦 <b>${cur.s + 1}</b>（開放 ${esc(nn(song.tuning[cur.s], song.flat))}）</span>
+  $('#status').innerHTML = `${twinOn(doc) ? `<span class="chip on">${part ? 'Gt.2' : 'Gt.1'} を編集中</span>` : ''}<span>弦 <b>${cur.s + 1}</b>（開放 ${esc(nn(song.tuning[cur.s], song.flat))}）</span>
   <span>小節 <b>${cur.mi + 1}</b> ・ ${m.ts[0]}/${m.ts[1]} ・ 埋まり <b style="color:${fill > m.ts[0] ? '#c0392b' : '#111'}">${fmt(fill)}</b> / ${m.ts[0]}</span>
   <span>この音：<b>${dn}</b></span>
   <span class="chip ${pendMod === 1 ? 'on' : ''}">付点</span><span class="chip ${pendMod === 2 ? 'on' : ''}">3連</span>
@@ -1543,7 +1653,7 @@ function showPlayhead(mi, ei, follow){
   lastPos = [mi, ei];
   const p = lay && lay.pos[mi + ':' + ei]; if (!p) return;
   const el = sysEls[p.si]; if (!el) return;
-  const r = el.querySelector('.hl'); r.setAttribute('x', p.x0); r.setAttribute('width', p.w); r.setAttribute('visibility', 'visible'); lastHl = r;
+  const r = el.querySelector(lay.hlSel || '.hl'); if (!r) return; r.setAttribute('x', p.x0); r.setAttribute('width', p.w); r.setAttribute('visibility', 'visible'); lastHl = r;
   if (follow) ensureVisible(el);
 }
 /* playback controls */
@@ -1554,7 +1664,8 @@ function edStart(from){
   eng.tone = $('#tone').value;
   player.onPos = (mi, ei) => showPlayhead(mi, ei, true);
   player.onStop = () => { edPlaying = false; $('#bPlay').textContent = '▶ 再生'; };
-  player.start(song, o); edPlaying = true; $('#bPlay').textContent = '■ 停止';
+  o.active = part; o.mute = twinOn(doc) ? doc.gt2.mute : 'none';
+  player.start(doc, o); edPlaying = true; $('#bPlay').textContent = '■ 停止';
 }
 function edToggle(){ if (player.playing){ player.stop(); } else edStart(cur.mi); }
 function edRestartIfPlaying(){ if (player.playing && edPlaying) edStart(player.curMi); }
@@ -1562,17 +1673,20 @@ function edRestartIfPlaying(){ if (player.playing && edPlaying) edStart(player.c
 function hitTest(ev, L){
   const svg = ev.target.closest && ev.target.closest('svg.sys'); if (!svg) return null;
   const si = +svg.dataset.si, r = svg.getBoundingClientRect(), sc = r.width / svg.viewBox.baseVal.width;
-  const x = (ev.clientX - r.left) / sc, y = (ev.clientY - r.top) / sc;
+  const x = (ev.clientX - r.left) / sc; let y = (ev.clientY - r.top) / sc;
+  let P0 = L.pos, sTop = L.staffTop, gp = L.gap, hp = null;
+  if (L.parts){ hp = y >= L.parts[1].yOff ? 1 : 0; const pp = L.parts[hp]; P0 = pp.pos; y -= pp.yOff; sTop = pp.staffTop; gp = pp.gap; }
   let best = null, bd = 1e9;
-  for (const key in L.pos){ const p = L.pos[key]; if (p.si !== si) continue; const d = x < p.x0 ? p.x0 - x : x > p.x0 + p.w ? x - p.x0 - p.w : 0; if (d < bd){ bd = d; best = key; } }
+  for (const key in P0){ const p = P0[key]; if (p.si !== si) continue; const d = x < p.x0 ? p.x0 - x : x > p.x0 + p.w ? x - p.x0 - p.w : 0; if (d < bd){ bd = d; best = key; } }
   if (!best || bd > L.fs * 2.5) return null;
   const [mi, ei] = best.split(':').map(Number);
-  return {mi, ei, s: Math.round((y - L.staffTop) / L.gap)};
+  return {mi, ei, s: Math.round((y - sTop) / gp), part: hp};
 }
 $('#systems').addEventListener('mousedown', ev => {
   if (ev.button !== 0) return;
   const h = hitTest(ev, lay); if (!h) return;
-  if (ev.shiftKey){ if (!selA) selA = {mi: cur.mi, ei: cur.ei}; } else selA = null;
+  if (h.part != null && h.part !== part){ part = h.part; song = makeView(doc, part); selA = null; }
+  else if (ev.shiftKey){ if (!selA) selA = {mi: cur.mi, ei: cur.ei}; } else selA = null;
   cur = {mi: h.mi, ei: h.ei, s: h.s}; resetT(); clampCur(); closeMenu(); renderEd(false);
 });
 /* context menu */
@@ -1581,6 +1695,7 @@ function closeMenu(){ menu.hidden = true; }
 $('#systems').addEventListener('contextmenu', ev => {
   const h = hitTest(ev, lay); if (!h) return;
   ev.preventDefault();
+  if (h.part != null && h.part !== part){ part = h.part; song = makeView(doc, part); selA = null; }
   cur = {mi: h.mi, ei: h.ei, s: h.s}; resetT(); clampCur(); renderEd(false);
   const e = curE(), nd = e && e.n[cur.s];
   let html = `<div class="mh">${cur.mi + 1}小節 ・ ${cur.s + 1}弦${nd ? ' ・ ' + nd.f + 'フレット' : ''}</div>`;
@@ -1651,6 +1766,7 @@ document.addEventListener('keydown', ev => {
   else if (k === 'Delete') delEvent();
   else if (k === 'Insert') insEvent();
   else if (k === 'Escape'){ closeMenu(); pendMod = 0; if (selA){ selA = null; renderEd(false); } else updStatus(); }
+  else if (k === 'Tab' && twinOn(doc)) setPart(part ? 0 : 1);
   else if (k === '?' || k === 'F1') openModal('#mHelp');
   else if (k.toLowerCase() === 'c' && !ev.shiftKey) openChord();
   else if (LETTER[k.toLowerCase()] && !ev.shiftKey){ const [t, mk] = LETTER[k.toLowerCase()]; t === 'n' ? toggleNoteMark(mk) : toggleEvMark(mk); }
@@ -1694,7 +1810,7 @@ async function writeHandle(h){
   let p = await h.queryPermission({mode:'readwrite'});
   if (p !== 'granted') p = await h.requestPermission({mode:'readwrite'});
   if (p !== 'granted') throw new Error('ファイルへの書き込みが許可されませんでした');
-  const w = await h.createWritable(); await w.write(JSON.stringify(song, null, 1)); await w.close();
+  const w = await h.createWritable(); await w.write(JSON.stringify(doc, null, 1)); await w.close();
 }
 async function saveSong(as){
   const suggested = safeName(song.info.title) + '.etab.json';
@@ -1706,10 +1822,10 @@ async function saveSong(as){
       setFile(h.name, h); setDirty(false); toast('保存しました：' + h.name); return;
     } catch (e){ if (e && e.name === 'AbortError') return; toast('保存できませんでした：' + e.message); return; }
   }
-  if (await saveBlob(suggested, JSON.stringify(song, null, 1))){ setFile(suggested, null); setDirty(false); }
+  if (await saveBlob(suggested, JSON.stringify(doc, null, 1))){ setFile(suggested, null); setDirty(false); }
 }
 function loadSong(s, name, handle){
-  player.stop(); snap(); song = s; cur = {mi:0, ei:0, s:0}; resetT(); changed();
+  player.stop(); snap(); part = 0; setDoc(s); cur = {mi:0, ei:0, s:0}; resetT(); changed();
   setFile(name || '', handle || null); setDirty(false);
   toast('「' + (s.info.title || '無題') + '」を開きました');
 }
@@ -1726,14 +1842,14 @@ async function openSong(){
 if (FS_OK) kvGet('handle').then(h => { if (h && h.name){ fileHandle = h; fileName = h.name; updFileLabel(); } });
 $('#bNew').onclick = async () => {
   const msg = dirty ? '保存していない変更があります。新しい曲を作りますか？\n（今の曲は「元に戻す」で戻せます）' : '新しい曲を作りますか？';
-  if (await ask(msg)){ player.stop(); snap(); song = newSong(); cur = {mi:0, ei:0, s:0}; resetT(); changed(); setFile('', null); setDirty(false); }
+  if (await ask(msg)){ player.stop(); snap(); part = 0; setDoc(newSong()); cur = {mi:0, ei:0, s:0}; resetT(); changed(); setFile('', null); setDirty(false); }
 };
 $('#bOpen').onclick = openSong;
 $('#bSave').onclick = () => saveSong(false);
 $('#bSaveAs').onclick = () => saveSong(true);
 $('#bCloudSave').onclick = () => cloudSave(song);
 $('#bCloudOpen').onclick = () => cloudOpen(s => loadSong(s, '', null));
-$('#bPdf').onclick = () => exportPDF(song, zoom).catch(e => toast(e.message));
+$('#bPdf').onclick = () => exportPDF(doc, zoom, part).catch(e => toast(e.message));
 $('#bInfo').onclick = () => {
   const i = song.info; $('#iTitle').value = i.title; $('#iArtist').value = i.artist; $('#iTempo').value = i.tempo; $('#iCapo').value = i.capo || ''; $('#iMemo').value = i.memo;
   openModal('#mInfo');
@@ -1803,6 +1919,36 @@ $('#bHelp').onclick = () => openModal('#mHelp');
 /* keep keyboard focus on the score after toolbar clicks */
 document.querySelectorAll('.bar button').forEach(b => b.addEventListener('click', () => b.blur()));
 
+/* ---- twin guitar controls ---- */
+function setPart(p){ part = twinOn(doc) ? p : 0; song = makeView(doc, part); selA = null; resetT(); clampCur(); edRestartIfPlaying(); renderEd(true); }
+function syncTwin(){
+  const on = twinOn(doc);
+  $('#bTwin').classList.toggle('on', on); $('#twinCtl').hidden = !on;
+  $('#bP1').classList.toggle('on', on && part === 0); $('#bP2').classList.toggle('on', on && part === 1);
+  if (on){ $('#twView').value = doc.gt2.view || 'stack'; $('#twMute').value = doc.gt2.mute || 'none'; }
+  $('#tunFor').textContent = on ? '（' + (part ? 'Gt.2' : 'Gt.1') + 'の弦・チューニング）' : '';
+}
+$('#bTwin').onclick = async () => {
+  if (twinOn(doc)){
+    if (!(await ask('ツインギターをオフにしますか？\nGt.2の内容は消えずに残り、もう一度オンにすると戻ります。'))) return;
+    snap(); doc.gt2.on = false; part = 0; setDoc(doc); changed(); return;
+  }
+  snap();
+  if (!doc.gt2) doc.gt2 = {on: true, strings: doc.strings, tuning: doc.tuning.slice(), tuningId: doc.tuningId, flat: doc.flat, mute: 'none', view: 'stack'};
+  else doc.gt2.on = true;
+  setDoc(doc); changed(); toast('ツインギターをオンにしました。Tab キーで Gt.1 / Gt.2 を切り替えます');
+};
+$('#bP1').onclick = () => setPart(0);
+$('#bP2').onclick = () => setPart(1);
+$('#twView').onchange = () => { snap(); doc.gt2.view = $('#twView').value; changed(); $('#twView').blur(); };
+$('#twMute').onchange = () => { snap(); doc.gt2.mute = $('#twMute').value; changed(); edRestartIfPlaying(); $('#twMute').blur(); };
+$('#bCopy12').onclick = async () => {
+  const has2 = doc.measures.some(m => m.e2 && m.e2.length);
+  if (has2 && !(await ask('Gt.2の今の内容は、Gt.1のコピーで置き換わります（Ctrl+Zで戻せます）。よろしいですか？'))) return;
+  snap(); doc.measures.forEach(m => { m.e2 = JSON.parse(JSON.stringify(m.events)); });
+  changed(); toast('Gt.1の内容をGt.2にコピーしました');
+};
+
 /* =========================================================
    APP: composition mode
    ========================================================= */
@@ -1822,12 +1968,12 @@ $('#cLabel').onchange = () => { lsSet('easytab-fblabel', $('#cLabel').value); re
 const DEG = ['1','♭2','2','♭3','3','4','♭5','5','♭6','6','♭7','7'];
 function estimateScales(){
   const w = new Array(12).fill(0), bassW = new Array(12).fill(0); let lastPc = null, total = 0;
-  song.measures.forEach(m => m.events.forEach(e => {
-    const t = evT(e), ns = Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => song.tuning[k] + e.n[k].f);
+  (twinOn(doc) ? [makeView(doc, 0), makeView(doc, 1)] : [doc]).forEach(v => v.measures.forEach(m => m.events.forEach(e => {
+    const t = evT(e), ns = Object.keys(e.n).filter(k => +k < v.strings && !(e.n[k].m || []).includes('x')).map(k => v.tuning[k] + e.n[k].f);
     if (!ns.length) return;
     ns.forEach(md => { w[md % 12] += t; total += t; });
     bassW[Math.min(...ns) % 12] += t; lastPc = Math.min(...ns) % 12;
-  }));
+  })));
   if (!total) return [];
   const bassTot = bassW.reduce((a, b) => a + b, 0) || 1, res = [];
   for (let r = 0; r < 12; r++) for (const sc of SCALES){
@@ -1962,12 +2108,15 @@ function selKeys(){
   return out;
 }
 const beatLen = ts => ts[1] === 8 ? (ts[0] % 3 === 0 ? 72 : 48) : 192 / ts[1];
-function collect(mi, t0, t1){   // midi -> weight for notes overlapping [t0,t1) in measure mi
-  const w = new Map(), m = song.measures[mi]; let t = 0;
-  for (const e of m.events){
-    const d = evT(e), ov = Math.min(t + d, t1) - Math.max(t, t0);
-    if (ov > 0) for (const k in e.n){ if (+k >= song.strings || (e.n[k].m || []).includes('x')) continue; const md = song.tuning[k] + e.n[k].f; w.set(md, (w.get(md) || 0) + ov); }
-    t += d;
+function collect(mi, t0, t1){   // midi -> weight for notes overlapping [t0,t1) in measure mi (both guitars when twin)
+  const w = new Map();
+  for (const v of (twinOn(doc) ? [makeView(doc, 0), makeView(doc, 1)] : [doc])){
+    const m = v.measures[mi]; let t = 0;
+    for (const e of m.events){
+      const d = evT(e), ov = Math.min(t + d, t1) - Math.max(t, t0);
+      if (ov > 0) for (const k in e.n){ if (+k >= v.strings || (e.n[k].m || []).includes('x')) continue; const md = v.tuning[k] + e.n[k].f; w.set(md, (w.get(md) || 0) + ov); }
+      t += d;
+    }
   }
   return w;
 }
@@ -2180,11 +2329,12 @@ let pSong = null, pZoom = 1.0, pLay = null, pEls = [], pStart = 0, pLastHl = nul
 function pRender(){
   if (!pSong) return;
   const w = Math.max(300, $('#pSheet').clientWidth - 20);
-  pLay = render(pSong, {width: w, zoom: pZoom, readOnly: true, cursor: {mi: pStart, ei: 0, s: -1}});
+  pLay = renderDoc(pSong, {width: w, zoom: pZoom, readOnly: true, active: 0, forceStack: true, cursor: {mi: pStart, ei: 0, s: -1}});
   $('#pHead').innerHTML = headHTML(pSong);
   $('#pSys').innerHTML = pLay.html;
   pEls = [...$('#pSys').querySelectorAll('svg.sys')];
   $('#pTitle').textContent = pSong.info.title || '無題';
+  $('#pMute').hidden = !twinOn(pSong);
   const ac = pSong.acc; $('#pAccL').hidden = !(ac && ((ac.bass && ac.bass !== 'off') || (ac.drums && ac.drums !== 'off')));
   $('#pPos').textContent = '開始: ' + (pStart + 1) + '小節目（譜面をタップで変更）';
   pLastHl = null;
@@ -2193,7 +2343,7 @@ function pShow(mi, ei){
   if (pLastHl){ pLastHl.setAttribute('visibility', 'hidden'); pLastHl = null; }
   if (mi == null) return;
   const p = pLay && pLay.pos[mi + ':' + ei]; if (!p) return;
-  const el = pEls[p.si]; const r = el.querySelector('.hl');
+  const el = pEls[p.si]; const r = el.querySelector(pLay.hlSel || '.hl'); if (!r) return;
   r.setAttribute('x', p.x0); r.setAttribute('width', p.w); r.setAttribute('visibility', 'visible'); pLastHl = r;
   const sc = $('#pScore'), er = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
   if (er.top < sr.top || er.bottom > sr.bottom) sc.scrollTo({top: sc.scrollTop + er.top - sr.top - 12, behavior: 'smooth'});
@@ -2205,6 +2355,7 @@ async function pPlay(){
   if ($('#pLoop').checked){ const a = Math.max(1, +$('#pLA').value || 1), b = Math.max(a, +$('#pLB').value || a); o.from = a - 1; o.to = b - 1; o.loop = true; }
   player.onPos = pShow;
   player.onStop = () => { $('#pPlay').textContent = '▶'; if (wake){ wake.release().catch(() => {}); wake = null; } };
+  o.active = 0; o.mute = twinOn(pSong) ? ($('#pMute').value || 'none') : 'none';
   player.start(pSong, o); $('#pPlay').textContent = '■';
   try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
@@ -2213,7 +2364,7 @@ $('#pPlay').onclick = pPlay;
 $('#pRew').onclick = () => { pStart = 0; if (player.playing) player.stop(); pRender(); $('#pScore').scrollTop = 0; };
 $('#pSpeed').oninput = () => { $('#pSpeedV').textContent = $('#pSpeed').value + '%'; };
 $('#pSpeed').onchange = pRestart;
-['#pMetro', '#pLoop', '#pLA', '#pLB', '#pAcc'].forEach(s => $(s).addEventListener('change', pRestart));
+['#pMetro', '#pLoop', '#pLA', '#pLB', '#pAcc', '#pMute'].forEach(s => $(s).addEventListener('change', pRestart));
 $('#pZi').onclick = () => { pZoom = Math.min(3, pZoom * 1.15); pRender(); };
 $('#pZo').onclick = () => { pZoom = Math.max(.6, pZoom / 1.15); pRender(); };
 wheelZoom($('#pScore'), () => pZoom, v => { pZoom = v; pRender(); });
@@ -2233,7 +2384,7 @@ function setView(v){
   player.stop();
   view = v;
   $('#ed').hidden = v !== 'ed'; $('#pv').hidden = v !== 'pv';
-  if (v === 'pv'){ if (!pSong || pSong.id === song.id) pSong = JSON.parse(JSON.stringify(song)); pRender(); }
+  if (v === 'pv'){ if (!pSong || pSong.id === doc.id) pSong = JSON.parse(JSON.stringify(doc)); pRender(); }
   else renderEd(false);
   try { if (location.hash !== '#' + (v === 'pv' ? 'player' : 'editor')) history.replaceState(null, '', '#' + (v === 'pv' ? 'player' : 'editor')); } catch (e) {}
 }
