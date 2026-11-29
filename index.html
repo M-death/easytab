@@ -391,7 +391,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.6.3';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2249,7 +2249,7 @@ updFileLabel();
 document.querySelectorAll('.ver').forEach(el => { el.textContent = 'v' + APP_VERSION; el.title = 'バージョン ' + APP_VERSION + '（' + APP_DATE + '）'; });
 document.querySelectorAll('.credit').forEach(el => el.insertAdjacentText('beforeend', '　・　v' + APP_VERSION));
 setView(startView);
-window.__et = {openHandle: async h => { try { const f = await h.getFile(); loadSong(normalize(JSON.parse(await f.text())), h.name, h); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
+window.__et = {version: APP_VERSION, openHandle: async h => { try { const f = await h.getFile(); loadSong(normalize(JSON.parse(await f.text())), h.name, h); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
 }
 </script>
 
@@ -2264,6 +2264,29 @@ window.__et = {openHandle: async h => { try { const f = await h.getFile(); loadS
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; btn.hidden = false; });
   btn.addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; btn.hidden = true; });
   window.addEventListener('appinstalled', () => { btn.hidden = true; });
+  /* update notice: compare version.txt on the server with the running version */
+  const bar = document.createElement('div');
+  bar.id = 'updBar'; bar.hidden = true;
+  bar.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:90;background:#2f6fde;color:#fff;border-radius:10px;padding:8px 10px 8px 16px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3);font-size:14px;max-width:94vw';
+  bar.innerHTML = '<span id="updMsg"></span><button id="updGo" style="background:#fff;color:#1d3d7a;border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;min-height:34px">更新する</button><button id="updX" aria-label="閉じる" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer;min-width:34px;min-height:34px">×</button>';
+  document.body.appendChild(bar);
+  let dismissed = '';
+  async function checkUpdate(){
+    if (!/^https?:$/.test(location.protocol) || !window.__et) return;
+    try {
+      const r = await fetch('version.txt?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) return;
+      const v = (await r.text()).trim();
+      if (v && v !== window.__et.version && v !== dismissed){
+        document.getElementById('updMsg').textContent = '新しいバージョン v' + v + ' があります（今は v' + window.__et.version + '）。作業中の曲は自動保存されています。';
+        bar.hidden = false;
+      }
+    } catch (e) {}
+  }
+  document.getElementById('updGo').onclick = () => { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); setTimeout(() => location.reload(), 300); };
+  document.getElementById('updX').onclick = () => { bar.hidden = true; dismissed = (document.getElementById('updMsg').textContent.match(/v([0-9.]+) があります/) || [])[1] || ''; };
+  window.addEventListener('load', () => setTimeout(checkUpdate, 3000));
+  setInterval(checkUpdate, 30 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
   if ('launchQueue' in window){
     window.launchQueue.setConsumer(async params => {
       const h = params.files && params.files[0]; if (!h || !window.__et || !window.__et.openHandle) return;
