@@ -173,6 +173,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <div class="grp">
       <button id="bPlay" class="primary" title="Shift+Space">▶ 再生</button>
       <button id="bTop">⏮ 最初から</button>
+      <button id="bAcc" title="ベース・ドラムの自動伴奏">伴奏：オフ</button>
       <span class="lbl">テンポ</span><input id="tempo" type="number" min="20" max="400">
       <span class="lbl">速度</span><input id="speed" type="range" min="25" max="150" step="5" value="100"><span id="speedV">100%</span>
       <label><input type="checkbox" id="metro">メトロノーム</label>
@@ -205,6 +206,8 @@ svg.sys{display:block;max-width:100%;height:auto}
       <select id="swRh" aria-label="スウィープのリズム"><option value="16">16分</option><option value="16t">16分3連</option><option value="32">32分</option></select>
       <button id="swIns" title="今のコードでアルペジオを挿入">挿入</button>
       <span class="csep"></span>
+      <button id="cSheet" title="コード進行を一覧にする">コード譜</button>
+      <span class="csep"></span>
       <span class="clbl">指板の表示</span><select id="cLabel" aria-label="指板の表示"><option value="name">音名</option><option value="deg">度数</option><option value="none">なし</option></select>
     </div>
     <div id="fb" title="クリックでその弦・フレットを入力"></div>
@@ -228,6 +231,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <div class="row">
       <label><input type="checkbox" id="pMetro">メトロノーム</label>
       <label><input type="checkbox" id="pCount">カウント</label>
+      <label id="pAccL" hidden><input type="checkbox" id="pAcc" checked>伴奏</label>
       <span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><label><input type="checkbox" id="pLoop">ループ</label>
       <input id="pLA" type="number" min="1" value="1" aria-label="ループ開始小節"><span>〜</span><input id="pLB" type="number" min="1" value="4" aria-label="ループ終了小節"></span>
     </div>
@@ -290,6 +294,32 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="btns"><button data-close>閉じる</button></div>
 </div></div>
 
+<div id="mAcc" class="modal" hidden><div class="card" style="width:min(520px,100%)">
+  <h2>自動伴奏</h2>
+  <p style="margin:0 0 6px;font-size:13px;color:#5c5047">再生のときだけ鳴ります。譜面には書き込まれません。設定は曲ファイルに一緒に保存されます。</p>
+  <label for="aBass">ベース（コードのルート音）</label>
+  <select id="aBass"><option value="off">なし</option><option value="guitar">ギターのリズムに合わせて刻む</option><option value="beat">1拍ごと</option><option value="half">2拍ごと</option></select>
+  <div class="row"><div><label for="aBassVol">ベースの音量</label><input id="aBassVol" type="range" min="0" max="1.5" step=".05" style="width:100%;accent-color:var(--acc)"></div></div>
+  <label for="aDrums">ドラム（ジャンル別の基本パターン）</label>
+  <select id="aDrums"></select>
+  <div class="row"><div><label for="aDrumVol">ドラムの音量</label><input id="aDrumVol" type="range" min="0" max="1.5" step=".05" style="width:100%;accent-color:var(--acc)"></div></div>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="aFill" style="width:18px;height:18px">4小節ごとにフィル（次の小節の頭にクラッシュ）</label>
+  <label for="aBar">カーソルの小節（<span id="aBarNo"></span>小節目）のドラム</label>
+  <select id="aBar"><option value="">曲の設定どおり</option><option value="fill">この小節の最後にフィル</option><option value="crash">頭にクラッシュ</option><option value="none">この小節はドラムなし</option></select>
+  <p style="margin:10px 0 0;font-size:12px;color:#8a7a6e">ベースはコード譜のコードを使います。コードが無いところは、ギターの一番低い音をルートにします。</p>
+  <div class="btns"><button data-close class="primary">閉じる</button></div>
+</div></div>
+
+<div id="mSheet" class="modal" hidden><div class="card" style="width:min(760px,100%)">
+  <h2>コード譜</h2>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;margin-bottom:8px">
+    <span>1行の小節数</span><select id="shPer"><option>2</option><option selected>4</option><option>8</option></select>
+    <label style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="shTab" checked>TAB譜の小節番号を付ける</label>
+  </div>
+  <pre id="shOut" style="background:#fff;border:1px solid #e3d9ce;border-radius:8px;padding:12px;font:15px/1.7 Consolas,Menlo,'MS Gothic',monospace;white-space:pre;overflow:auto;max-height:55vh;margin:0"></pre>
+  <div class="btns"><button id="shCopy">コピー</button><button id="shSave">テキストで保存</button><button data-close class="primary">閉じる</button></div>
+</div></div>
+
 <div id="mEst" class="modal" hidden><div class="card" style="width:min(520px,100%)">
   <h2>この曲のスケール候補</h2>
   <p id="estNote" style="margin:0 0 10px;font-size:13px;color:#5c5047"></p>
@@ -335,11 +365,13 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>指板をクリック</kbd><span>その弦・フレットを入力。手の届く範囲が濃く、ルートは橙、コード構成音は青い輪</span>
     <kbd>C</kbd><span>カーソル位置にコードを置く（スケールの和音から選べます）</span>
     <kbd>範囲で判定</kbd><span>この列／この拍／この小節／選択範囲（Shift＋←→）の音からコードを判定。曲全体に小節・2拍・1拍ごとに自動で付けることも可能</span>
+    <kbd>コード譜</kbd><span>置いたコードを小節ごとに一覧にする。コピー・テキスト保存ができます</span>
     <kbd>曲から推定</kbd><span>曲に入っている音からスケールの候補を出す（一致率つき）</span>
     <kbd>指板の表示</kbd><span>音名／度数（1・♭3・5 など、スケールの主音から数えた位置）を切り替え</span>
     <kbd>スウィープ挿入</kbd><span>今のコードのアルペジオ（上り→下り、ピッキング記号付き）をカーソル位置に入れる</span>
     <h3>再生・表示</h3>
     <kbd>Shift + Space</kbd><span>カーソルの小節から再生 / 停止</span>
+    <kbd>伴奏</kbd><span>ベース（ルート音）とドラム（ジャンル別パターン）を再生に重ねる。使わないときは「なし」</span>
     <h3>反復記号</h3>
     <kbd>‖: 開始</kbd><span>カーソルの小節の頭に反復開始を付ける / 外す</span>
     <kbd>:‖ ×2〜×8</kbd><span>小節の終わりに反復終了。回数は合計の演奏回数</span>
@@ -510,10 +542,15 @@ function normalize(o){
     if (m && m.rs) mm.rs = true;
     if (m && m.re) mm.re = Math.max(2, Math.min(16, m.re | 0 || 2));
     if (m && m.ch && typeof m.ch === 'object'){ const c = {}; for (const k in m.ch){ const t = Math.round(+k); if (t >= 0 && t < 4096 && typeof m.ch[k] === 'string' && m.ch[k].trim()) c[t] = m.ch[k].trim().slice(0, 16); } if (Object.keys(c).length) mm.ch = c; }
+    if (m && ['none','fill','crash'].includes(m.dr)) mm.dr = m.dr;
     if (m && Array.isArray(m.vo)){ const v = [...new Set(m.vo.map(x => x | 0).filter(x => x >= 1 && x <= 9))].sort(); if (v.length) mm.vo = v; }
     return mm;
   });
   if (!s.measures.length) s.measures = [{ts:[4,4], events:[]}];
+  if (o.acc && typeof o.acc === 'object'){
+    const a = o.acc, cl = (v, d) => Number.isFinite(+v) ? Math.max(0, Math.min(1.5, +v)) : d;
+    s.acc = {bass: ['off','guitar','beat','half'].includes(a.bass) ? a.bass : 'off', drums: DRUM_GENRES.some(g => g.id === a.drums) ? a.drums : 'off', fill4: !!a.fill4, bassVol: cl(a.bassVol, .8), drumVol: cl(a.drumVol, .8)};
+  }
   if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   return s;
 }
@@ -656,7 +693,7 @@ function render(song, o){
         P.push(`<line x1="${q.mx1 - fs * .32}" x2="${q.mx1 - fs * .32}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${bw}"/>`);
         P.push(`<line x1="${q.mx1 - fs * .1}" x2="${q.mx1 - fs * .1}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${fs * .2}"/>`);
       } else P.push(`<line x1="${q.mx1}" x2="${q.mx1}" y1="${Y(0)}" y2="${Y(n - 1)}" stroke="#222" stroke-width="${bw}"/>`);
-      P.push(`<text x="${q.mx0 + fs * .12}" y="${staffTop - gap * .42}" font-size="${fs * .55}" fill="#9a8a7e" font-family="${FN_}">${b.mi + 1}</text>`);
+      P.push(`<text x="${q.mx0 + fs * .12}" y="${staffTop - gap * .42}" font-size="${fs * .55}" fill="#9a8a7e" font-family="${FN_}">${b.mi + 1}${m.dr && !ro ? ' · ' + ({none:'ドラムなし', fill:'フィル', crash:'クラッシュ'})[m.dr] : ''}</text>`);
       if (b.showTs){
         const tf = Math.min(staffH * .5, fs * 2.3), tx = q.mx0 + (b.rsW + b.tsW / 2) * k + fs * .12, mid = staffTop + staffH / 2;
         P.push(`<g font-family="${FN_}" font-weight="800" font-size="${tf}" text-anchor="middle" fill="#1d1a17" stroke="${PAPER}" stroke-width="${tf * .18}" paint-order="stroke"><text x="${tx}" y="${mid - tf * .06}">${m.ts[0]}</text><text x="${tx}" y="${mid + tf * .8}">${m.ts[1]}</text></g>`);
@@ -835,6 +872,40 @@ function restSVG(e, x, my, fs){
 /* =========================================================
    CORE: audio engine (Karplus-Strong guitar)
    ========================================================= */
+/* ---- simple drum patterns on a 16th grid: s = step in bar, w = step in beat, b = beat index, nb = beats in bar ---- */
+const DRUM_GENRES = [
+  {id:'off', name:'なし'},
+  {id:'rock8', name:'8ビート（ロック）'},
+  {id:'beat16', name:'16ビート'},
+  {id:'half', name:'ハーフタイム'},
+  {id:'punk', name:'2ビート（パンク）'},
+  {id:'fourf', name:'4つ打ち'},
+  {id:'ballad', name:'バラード'},
+  {id:'dbass', name:'ツーバス（メタル）'},
+  {id:'gallop', name:'ギャロップ（メタル）'},
+  {id:'blast', name:'ブラストビート'},
+];
+function drumHits(g, s, nb){
+  const b = Math.floor(s / 4), w = s % 4, H = [], add = (i, v) => H.push([i, v]);
+  const back = b % 2 === 1;
+  switch (g){
+    case 'rock8': if (w % 2 === 0) add('hh', w ? .55 : .8); if (w === 0 && !back) add('k', 1); if (w === 2 && b === 2) add('k', .8); if (w === 0 && back) add('sn', 1); break;
+    case 'beat16': add('hh', w === 0 ? .7 : w === 2 ? .55 : .35); if ((w === 0 && !back) || (w === 3 && b === 1) || (w === 2 && b === 2)) add('k', .95); if (w === 0 && back) add('sn', 1); break;
+    case 'half': if (w % 2 === 0) add('hh', .6); if ((b === 0 && w === 0) || (b === 1 && w === 2) || (b === 3 && w === 2)) add('k', 1); if (w === 0 && b === 2) add('sn', 1); break;
+    case 'punk': if (w % 2 === 0) add('hh', .7); if (w === 0) add('k', 1); if (w === 2) add('sn', .95); break;
+    case 'fourf': if (w === 0) add('k', 1); if (w === 2) add('oh', .6); else if (w % 2 === 1) add('hh', .35); if (w === 0 && back) add('sn', .8); break;
+    case 'ballad': if (w % 2 === 0) add('hh', w ? .35 : .5); if (w === 0 && (b === 0 || b === 2)) add('k', .8); if (w === 0 && back) add('sn', .7); break;
+    case 'dbass': add('k', w === 0 ? 1 : .8); if (w === 0) add(back ? 'sn' : 'ride', back ? 1 : .6); if (w === 0 && back) add('ride', .5); break;
+    case 'gallop': if (w !== 1) add('k', w === 0 ? 1 : .85); if (w === 0) add(back ? 'sn' : 'ride', back ? 1 : .6); break;
+    case 'blast': if (w % 2 === 0){ add('k', 1); add('ride', .55); } else add('sn', .9); break;
+  }
+  return H;
+}
+function fillHits(s, stepsInBar){
+  const left = stepsInBar - s; // 4..1 steps before the bar end
+  return left === 4 ? [['sn', .9], ['k', .9]] : left === 3 ? [['sn', .8]] : left === 2 ? [['tomh', .9]] : left === 1 ? [['toml', .95]] : [];
+}
+const beatLenT = ts => ts[1] === 8 ? (ts[0] % 3 === 0 ? 72 : 48) : 192 / ts[1];
 const HARM = {12:12, 7:19, 19:19, 5:24, 24:24, 4:28, 9:28, 16:28, 3:31};
 class Engine {
   constructor(){ this.ctx = null; this.cache = new Map(); this.tone = 'clean'; }
@@ -926,6 +997,34 @@ class Engine {
     }
     src.start(when); src.stop(end + .35);
   }
+  noiseLong(){
+    if (!this._nl){ const ctx = this.ctx, len = Math.floor(ctx.sampleRate * 1.6), b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this._nl = b; }
+    return this._nl;
+  }
+  drum(bus, when, inst, vel){
+    const ctx = this.ctx, v = Math.max(.05, vel);
+    const env = (node, peak, dec) => { const g = ctx.createGain(); g.gain.setValueAtTime(.0001, when); g.gain.exponentialRampToValueAtTime(peak, when + .003); g.gain.exponentialRampToValueAtTime(.0001, when + dec); node.connect(g); g.connect(bus); return g; };
+    const noise = (hp, bp, peak, dec) => { const src = ctx.createBufferSource(); src.buffer = this.noiseLong(); let n = src; if (hp){ const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; n.connect(f); n = f; } if (bp){ const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = bp; f.Q.value = .8; n.connect(f); n = f; } env(n, peak, dec); src.start(when, Math.random() * .5); src.stop(when + dec + .05); };
+    const tone = (f0, f1, peak, dec, type) => { const o = ctx.createOscillator(); o.type = type || 'sine'; o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + dec * .6); env(o, peak, dec); o.start(when); o.stop(when + dec + .05); };
+    if (inst === 'k'){ tone(150, 42, .95 * v, .32); noise(2500, 0, .08 * v, .012); }
+    else if (inst === 'sn'){ tone(210, 160, .35 * v, .09, 'triangle'); noise(1200, 3500, .55 * v, .17); }
+    else if (inst === 'hh') noise(7500, 0, .22 * v, .045);
+    else if (inst === 'oh') noise(7000, 0, .2 * v, .28);
+    else if (inst === 'ride'){ noise(6000, 9000, .16 * v, .35); tone(3200, 3000, .03 * v, .3); }
+    else if (inst === 'crash') noise(4500, 0, .34 * v, 1.4);
+    else if (inst === 'tomh') tone(190, 120, .7 * v, .28);
+    else if (inst === 'toml') tone(120, 75, .8 * v, .34);
+  }
+  bassNote(bus, when, midi, dur, vel){
+    const ctx = this.ctx, c = this.buf(midi), src = ctx.createBufferSource(); src.buffer = c.b; src.playbackRate.value = c.rate;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = .9;
+    const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    const g = ctx.createGain(), gs = ctx.createGain(), end = when + Math.max(.05, dur * .92);
+    g.gain.setValueAtTime(.75 * vel, when); g.gain.setTargetAtTime(0, end, .03);
+    gs.gain.setValueAtTime(.0001, when); gs.gain.exponentialRampToValueAtTime(.35 * vel, when + .01); gs.gain.setTargetAtTime(0, end, .03);
+    src.connect(lp); lp.connect(g); g.connect(bus); sub.connect(gs); gs.connect(bus);
+    src.start(when); src.stop(end + .3); sub.start(when); sub.stop(end + .3);
+  }
   click(bus, when, acc){
     const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.value = acc ? 1760 : 1180;
@@ -950,8 +1049,10 @@ function buildTimeline(song, o){
   let list;
   if (o.to != null){ const b = Math.min(Math.max(o.to, a), lastM); list = []; for (let i = a; i <= b; i++) list.push(i); }
   else { const ord = playOrder(song); let k = ord.findIndex(x => x >= a); if (k < 0) k = ord.length - 1; list = ord.slice(k); }
-  const items = [], clicks = [], pendTie = {}, lastOn = {};
-  let tick = 0;
+  const items = [], clicks = [], pendTie = {}, lastOn = {}, extras = [];
+  const acc = song.acc || {}, useBass = !o.noAcc && acc.bass && acc.bass !== 'off', useDrums = !o.noAcc && acc.drums && acc.drums !== 'off';
+  let tick = 0, lastChord = null, li = 0, prevFill = false;
+  const bassMidi = pc => 28 + ((pc - 4 + 12) % 12);
   for (const mi of list){
     const m = song.measures[mi], cap = capT(m.ts), unit = 192 / m.ts[1];
     for (let bt = 0; bt < m.ts[0]; bt++) clicks.push({t: (tick + bt * unit) * spt, acc: bt === 0});
@@ -978,10 +1079,36 @@ function buildTimeline(song, o){
       }
       items.push(it); t += et;
     });
-    tick += Math.max(t, cap);
+    const len = Math.max(t, cap);
+    if (useBass || useDrums){
+      const chs = m.ch ? Object.keys(m.ch).map(Number).sort((a, b) => a - b) : [];
+      const chordAtT = tt => { let nm = lastChord; for (const k of chs) if (k <= tt) nm = m.ch[k]; return nm; };
+      const starts = []; let a2 = 0; m.events.forEach(e => { starts.push(a2); a2 += evT(e); });
+      const lowAt = tt => { for (let i = m.events.length - 1; i >= 0; i--) if (starts[i] <= tt){ const e = m.events[i]; if (tt >= starts[i] + evT(e)) return null; const ns = Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => song.tuning[k] + e.n[k].f); return ns.length ? Math.min(...ns) : null; } return null; };
+      const rootAt = tt => { const c = parseChord(chordAtT(tt)); if (c) return c.root; const lw = lowAt(tt); return lw == null ? null : lw % 12; };
+      if (useBass){
+        const vol = acc.bassVol ?? .8;
+        if (acc.bass === 'guitar') m.events.forEach((e, ei) => { if (!hasN(e)) return; const r = rootAt(starts[ei]); if (r != null) extras.push({t: (tick + starts[ei]) * spt, kind: 'bass', midi: bassMidi(r), dur: evT(e) * spt * ((e.m || []).includes('stac') ? .5 : 1), vel: vol * ((e.m || []).includes('acc') ? 1.1 : 1)}); });
+        else { const st = acc.bass === 'half' ? beatLenT(m.ts) * 2 : beatLenT(m.ts); for (let tt = 0; tt < len; tt += st){ const r = rootAt(tt); if (r != null) extras.push({t: (tick + tt) * spt, kind: 'bass', midi: bassMidi(r), dur: Math.min(st, len - tt) * spt, vel: vol}); } }
+      }
+      if (useDrums && m.dr !== 'none'){
+        const vol = acc.drumVol ?? .8, steps = Math.floor(len / 12), nb = Math.ceil(steps / 4);
+        const fill = m.dr === 'fill' || (acc.fill4 && (li + 1) % 4 === 0);
+        if ((li === 0 && mi === 0) || prevFill || m.dr === 'crash') extras.push({t: tick * spt, kind: 'drum', inst: 'crash', vel: vol});
+        for (let st2 = 0; st2 < steps; st2++){
+          const hs = fill && steps - st2 <= 4 ? fillHits(st2, steps) : drumHits(acc.drums, st2, nb);
+          for (const [inst, v] of hs) extras.push({t: (tick + st2 * 12) * spt, kind: 'drum', inst, vel: v * vol * (st2 === 0 ? 1.08 : 1)});
+        }
+        prevFill = fill;
+      } else prevFill = false;
+      if (chs.length) lastChord = m.ch[chs[chs.length - 1]];
+    }
+    li++;
+    tick += len;
   }
   items.forEach(it => it.notes.forEach(n => { if (n.mk.includes('sl') && n.slideTo == null) n.slideOut = true; }));
-  return {items, clicks, total: tick * spt, spt, firstTs: song.measures[list[0]].ts, from: list[0]};
+  extras.sort((a, b) => a.t - b.t);
+  return {items, clicks, extras, total: tick * spt, spt, firstTs: song.measures[list[0]].ts, from: list[0]};
 }
 class Player {
   constructor(eng){ this.eng = eng; this.playing = false; this.onPos = null; this.onStop = null; this.curMi = 0; }
@@ -1001,7 +1128,8 @@ class Player {
       ci = ts[0] * unit;
     }
     this.bases = [now + ci]; this.base = now + ci;
-    this.ii = 0; this.ci = 0; this.lastKey = undefined; this.curMi = tl.from;
+    this.abus = ctx.createGain(); this.abus.connect(this.eng.master);
+    this.ii = 0; this.ci = 0; this.xi = 0; this.lastKey = undefined; this.curMi = tl.from;
     this.playing = true;
     this.timer = setInterval(() => this._sched(), 25); this._sched();
     this.raf = requestAnimationFrame(() => this._tick());
@@ -1017,9 +1145,13 @@ class Player {
       if (this.o.metro) while (this.ci < tl.clicks.length && this.base + tl.clicks[this.ci].t < ahead){
         const c = tl.clicks[this.ci++]; this.eng.click(this.cbus, Math.max(this.base + c.t, ctx.currentTime), c.acc);
       }
-      const done = this.ii >= tl.items.length && (!this.o.metro || this.ci >= tl.clicks.length);
+      while (this.xi < tl.extras.length && this.base + tl.extras[this.xi].t < ahead){
+        const x = tl.extras[this.xi++], when = Math.max(this.base + x.t, ctx.currentTime + .005);
+        if (x.kind === 'drum') this.eng.drum(this.abus, when, x.inst, x.vel); else this.eng.bassNote(this.abus, when, x.midi, x.dur, x.vel);
+      }
+      const done = this.ii >= tl.items.length && (!this.o.metro || this.ci >= tl.clicks.length) && this.xi >= tl.extras.length;
       if (done && this.o.loop && tl.total > .05 && this.base + tl.total < ahead){
-        this.base += tl.total; this.bases.push(this.base); this.ii = 0; this.ci = 0; continue;
+        this.base += tl.total; this.bases.push(this.base); this.ii = 0; this.ci = 0; this.xi = 0; continue;
       }
       break;
     }
@@ -1045,9 +1177,9 @@ class Player {
     if (!this.playing) return;
     this.playing = false;
     clearInterval(this.timer); cancelAnimationFrame(this.raf);
-    const ctx = this.eng.ctx, bus = this.bus, cb = this.cbus;
-    try { bus.gain.setTargetAtTime(0, ctx.currentTime, .015); cb.gain.setTargetAtTime(0, ctx.currentTime, .01); } catch (e) {}
-    setTimeout(() => { try { bus.disconnect(); cb.disconnect(); } catch (e) {} }, 250);
+    const ctx = this.eng.ctx, bus = this.bus, cb = this.cbus, ab = this.abus;
+    try { bus.gain.setTargetAtTime(0, ctx.currentTime, .015); cb.gain.setTargetAtTime(0, ctx.currentTime, .01); ab.gain.setTargetAtTime(0, ctx.currentTime, .015); } catch (e) {}
+    setTimeout(() => { try { bus.disconnect(); cb.disconnect(); ab.disconnect(); } catch (e) {} }, 250);
     this.onPos && this.onPos(null, null);
     if (!silent && this.onStop) this.onStop();
   }
@@ -1355,7 +1487,7 @@ function renderEd(scroll){
   $('#head').innerHTML = headHTML(song);
   $('#systems').innerHTML = lay.html;
   sysEls = [...$('#systems').querySelectorAll('svg.sys')];
-  updStatus(); syncControls(); if (compOn) renderComp();
+  updStatus(); syncControls(); updAccBtn(); if (compOn) renderComp();
   if (lastPos) showPlayhead(lastPos[0], lastPos[1], false);
   if (scroll) ensureVisible(sysEls[lay.msys[cur.mi]]);
 }
@@ -1941,6 +2073,61 @@ $('#detAuto').onclick = async () => {
   });
   changed(); toast(placed + 'か所にコードを付けました' + (failed ? '（判定できなかった区間：' + failed + '）' : ''));
 };
+/* accompaniment settings */
+$('#aDrums').innerHTML = DRUM_GENRES.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+function accOf(){ return song.acc || {bass:'off', drums:'off', fill4:false, bassVol:.8, drumVol:.8}; }
+function updAccBtn(){ const a = accOf(), on = a.bass !== 'off' || a.drums !== 'off'; const b = $('#bAcc'); b.textContent = on ? '伴奏：' + [a.bass !== 'off' ? 'ベース' : '', a.drums !== 'off' ? 'ドラム' : ''].filter(Boolean).join('＋') : '伴奏：オフ'; b.classList.toggle('on', on); }
+function openAcc(){
+  const a = accOf();
+  $('#aBass').value = a.bass; $('#aDrums').value = a.drums; $('#aFill').checked = a.fill4; $('#aBassVol').value = a.bassVol; $('#aDrumVol').value = a.drumVol;
+  $('#aBarNo').textContent = cur.mi + 1; $('#aBar').value = curM().dr || '';
+  openModal('#mAcc');
+}
+function saveAcc(){
+  snap();
+  const a = {bass: $('#aBass').value, drums: $('#aDrums').value, fill4: $('#aFill').checked, bassVol: +$('#aBassVol').value, drumVol: +$('#aDrumVol').value};
+  if (a.bass === 'off' && a.drums === 'off' && !a.fill4) delete song.acc; else song.acc = a;
+  changed(); updAccBtn(); edRestartIfPlaying();
+}
+['#aBass', '#aDrums', '#aFill', '#aBassVol', '#aDrumVol'].forEach(id => $(id).addEventListener('change', saveAcc));
+$('#aBar').addEventListener('change', () => { snap(); const v = $('#aBar').value; if (v) curM().dr = v; else delete curM().dr; changed(); edRestartIfPlaying(); });
+$('#bAcc').onclick = openAcc;
+/* chord sheet */
+function chordSheet(){
+  const per = +$('#shPer').value, nums = $('#shTab').checked, ms = song.measures, last = lastFilled(song);
+  const cells = []; let prevTs = null, prevCh = null;
+  for (let mi = 0; mi <= last; mi++){
+    const m = ms[mi], parts = [];
+    const ks = m.ch ? Object.keys(m.ch).map(Number).sort((a, b) => a - b) : [];
+    if (!prevTs || prevTs[0] !== m.ts[0] || prevTs[1] !== m.ts[1]) parts.push('(' + m.ts[0] + '/' + m.ts[1] + ')');
+    if (m.vo) parts.push('[' + m.vo.join('.') + '.]');
+    if (ks.length){ ks.forEach(k => parts.push(m.ch[k])); prevCh = m.ch[ks[ks.length - 1]]; }
+    else parts.push(prevCh ? '%' : '-');
+    let txt = parts.join(' ');
+    if (m.rs) txt = ':' + txt; if (m.re) txt = txt + ' :' + (m.re > 2 ? '×' + m.re : '');
+    cells.push({mi, txt}); prevTs = m.ts;
+  }
+  const w = Math.max(6, ...cells.map(c => [...c.txt].length + 1));
+  const pad = t => t + ' '.repeat(Math.max(0, w - [...t].length));
+  const lines = [];
+  const i = song.info;
+  lines.push(i.title || '無題'); if (i.artist) lines.push(i.artist);
+  const meta = ['♩=' + i.tempo]; if (song.comp){ const sc = SCALES.find(x => x.id === song.comp.scale); meta.push('スケール：' + nn(song.comp.root, song.flat) + ' ' + (sc ? sc.name : '')); } if (i.capo) meta.push(i.capo);
+  lines.push(meta.join('　')); lines.push('');
+  for (let k = 0; k < cells.length; k += per){
+    const row = cells.slice(k, k + per);
+    if (nums) lines.push('  ' + row.map(c => pad(String(c.mi + 1))).join(' '));
+    lines.push('| ' + row.map(c => pad(c.txt)).join('| ') + '|');
+  }
+  if (!song.measures.some(m => m.ch)) lines.push('', '（まだコードがありません。「範囲で判定」の「曲全体に自動で付ける」か、C キーで置けます）');
+  lines.push('', '% ＝前の小節と同じ　- ＝コードなし　: ＝反復記号');
+  return lines.join('\n');
+}
+function showSheet(){ $('#shOut').textContent = chordSheet(); }
+$('#cSheet').onclick = () => { showSheet(); openModal('#mSheet'); };
+$('#shPer').onchange = showSheet; $('#shTab').onchange = showSheet;
+$('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#shOut').textContent); toast('コード譜をコピーしました'); } catch (e){ toast('コピーできませんでした。文字を選択してコピーしてください'); } };
+$('#shSave').onclick = () => saveBlob(safeName(song.info.title) + '_コード譜.txt', $('#shOut').textContent);
 /* sweep arpeggio */
 function sweepShape(ch, nStr){
   const n = song.strings, strs = [];
@@ -1994,6 +2181,7 @@ function pRender(){
   $('#pSys').innerHTML = pLay.html;
   pEls = [...$('#pSys').querySelectorAll('svg.sys')];
   $('#pTitle').textContent = pSong.info.title || '無題';
+  const ac = pSong.acc; $('#pAccL').hidden = !(ac && ((ac.bass && ac.bass !== 'off') || (ac.drums && ac.drums !== 'off')));
   $('#pPos').textContent = '開始: ' + (pStart + 1) + '小節目（譜面をタップで変更）';
   pLastHl = null;
 }
@@ -2009,7 +2197,7 @@ function pShow(mi, ei){
 async function pPlay(){
   if (!pSong) return;
   if (player.playing){ player.stop(); return; }
-  const o = {from: pStart, speed: +$('#pSpeed').value / 100, metro: $('#pMetro').checked, countIn: $('#pCount').checked, loop:false};
+  const o = {from: pStart, speed: +$('#pSpeed').value / 100, metro: $('#pMetro').checked, countIn: $('#pCount').checked, loop:false, noAcc: !$('#pAcc').checked};
   if ($('#pLoop').checked){ const a = Math.max(1, +$('#pLA').value || 1), b = Math.max(a, +$('#pLB').value || a); o.from = a - 1; o.to = b - 1; o.loop = true; }
   player.onPos = pShow;
   player.onStop = () => { $('#pPlay').textContent = '▶'; if (wake){ wake.release().catch(() => {}); wake = null; } };
@@ -2021,7 +2209,7 @@ $('#pPlay').onclick = pPlay;
 $('#pRew').onclick = () => { pStart = 0; if (player.playing) player.stop(); pRender(); $('#pScore').scrollTop = 0; };
 $('#pSpeed').oninput = () => { $('#pSpeedV').textContent = $('#pSpeed').value + '%'; };
 $('#pSpeed').onchange = pRestart;
-['#pMetro', '#pLoop', '#pLA', '#pLB'].forEach(s => $(s).addEventListener('change', pRestart));
+['#pMetro', '#pLoop', '#pLA', '#pLB', '#pAcc'].forEach(s => $(s).addEventListener('change', pRestart));
 $('#pZi').onclick = () => { pZoom = Math.min(3, pZoom * 1.15); pRender(); };
 $('#pZo').onclick = () => { pZoom = Math.max(.6, pZoom / 1.15); pRender(); };
 wheelZoom($('#pScore'), () => pZoom, v => { pZoom = v; pRender(); });
