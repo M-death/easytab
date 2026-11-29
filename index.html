@@ -283,6 +283,7 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px">
     <span>曲全体に自動で付ける：</span>
     <select id="detUnit"><option value="bar">小節ごと</option><option value="half">2拍ごと</option><option value="beat">1拍ごと</option></select>
+    <select id="detPow" aria-label="パワーコードの扱い"><option value="keep">パワーコードは E5 のまま</option><option value="read">スケールに合わせて Em などに読み替え</option></select>
     <button id="detAuto" style="border:1px solid #cfc4b8;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer;min-height:34px">実行</button>
   </div>
   <p style="margin:8px 0 0;font-size:12px;color:#8a7a6e">範囲は Shift＋←→ か Shift＋クリックで選べます。音が多すぎたり、1つの和音にまとまらない範囲は「判定できません」になります。</p>
@@ -1848,14 +1849,25 @@ function analyzeChord(w){
     let cov = 0; tones.forEach(t => { cov += pw[t]; }); cov /= total;
     const prior = ['5','','m','7','m7','maj7'].includes(q) ? 0 : q === 'm7(11)' ? .02 : .05;
     const score = cov - miss.length * .12 - (iv.length - 3) * .015 - prior + (bass === r ? .04 + pw[bass] / total * .3 : 0) + pw[r] / total * .25;
-    const name = nn(r, song.flat) + q + (bass !== r && tones.includes(bass) ? '/' + nn(bass, song.flat) : '');
-    cands.push({name, cov, score, extra: present.filter(p => !tones.includes(p)).map(p => nn(p, song.flat))});
+    const slash = bass !== r && tones.includes(bass) ? '/' + nn(bass, song.flat) : '';
+    const name = nn(r, song.flat) + q + slash;
+    cands.push({name, r, q, slash, cov, score, extra: present.filter(p => !tones.includes(p)).map(p => nn(p, song.flat))});
   }
   cands.sort((a, b) => b.score - a.score);
   const uniq = []; for (const c of cands) if (!uniq.some(u => u.name === c.name)) uniq.push(c);
   if (!uniq.length || uniq[0].cov < .72) return {error: '1つのコードにまとまりません（音が多すぎるか、スケールの流れになっています）', near: uniq.slice(0, 3)};
   return {best: uniq[0], alts: uniq.slice(1, 4).filter(c => c.cov >= .6)};
 }
+/* power chord (X5) -> major/minor reading by the scale */
+function powerReadings(c){
+  if (!c || c.q !== '5') return null;
+  const sc = scalePcs(song.comp), r = c.r, base = nn(r, song.flat);
+  const mi = {name: base + 'm' + c.slash, label: base + 'm', third: (r + 3) % 12}, ma = {name: base + c.slash, label: base, third: (r + 4) % 12};
+  let rec = null;
+  if (sc){ const a = sc.has(mi.third), b = sc.has(ma.third); if (a && !b) rec = 'm'; else if (b && !a) rec = 'M'; }
+  return {mi, ma, rec};
+}
+function readPower(c){ const pr = powerReadings(c); if (!pr || !pr.rec) return c.name; return pr.rec === 'm' ? pr.mi.name : pr.ma.name; }
 let detRange = 'bar';
 function rangeSpec(kind){
   const m = curM(), t = curTick();
@@ -1891,17 +1903,30 @@ function runDetect(){
   out.appendChild(info);
   const row = document.createElement('div'); row.className = 'det-alt chips';
   const mk = (txt, fn, primary) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = fn; if (primary) b.classList.add('sel'); row.appendChild(b); };
-  mk(r.best.name + ' をここに置く', () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], r.best.name); }, true);
+  const pr = powerReadings(r.best);
+  mk(r.best.name + ' をここに置く', () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], r.best.name); }, !pr || !pr.rec);
+  if (pr){
+    const note = document.createElement('div'); note.style.cssText = 'font-size:12px;color:#7a6a5e;margin-top:8px';
+    note.textContent = pr.rec ? 'パワーコードは3度の音が無いので、メジャーかマイナーかは決まりません。設定中のスケールでは ' + (pr.rec === 'm' ? pr.mi.label : pr.ma.label) + ' が合います。' : 'パワーコードは3度の音が無いので、メジャーかマイナーかは決まりません。' + (song.comp ? '設定中のスケールではどちらとも言えません。' : 'スケールを設定すると、合う方をおすすめします。');
+    out.appendChild(note);
+    const row2 = document.createElement('div'); row2.className = 'det-alt chips';
+    [[pr.mi, 'm'], [pr.ma, 'M']].forEach(([x, k]) => { const b = document.createElement('button'); b.textContent = x.name + ' として置く' + (pr.rec === k ? '（おすすめ）' : ''); if (pr.rec === k) b.classList.add('sel'); b.onclick = () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], x.name); }; row2.appendChild(b); });
+    out.appendChild(row); out.appendChild(row2);
+    r.alts.forEach(c => { const b = document.createElement('button'); b.textContent = c.name + '（' + Math.round(c.cov * 100) + '%）を置く'; b.onclick = () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], c.name); }; row2.appendChild(b); });
+    return;
+  }
   r.alts.forEach(c => mk(c.name + '（' + Math.round(c.cov * 100) + '%）を置く', () => { closeModal('#mDet'); placeChordAt(sp.at[0], sp.at[1], c.name); }));
   out.appendChild(row);
 }
 $('#detRange').addEventListener('click', ev => { const b = ev.target.closest('button[data-r]'); if (!b || b.disabled) return; detRange = b.dataset.r; runDetect(); });
 $('#cDet').onclick = () => { detRange = selKeys() ? 'sel' : 'bar'; runDetect(); openModal('#mDet'); };
+$('#detPow').value = lsGet('easytab-detpow') || 'keep';
+$('#detPow').onchange = () => lsSet('easytab-detpow', $('#detPow').value);
 $('#detAuto').onclick = async () => {
   closeModal('#mDet');
   if (!(await ask('曲全体のコードを自動で付け直します。\n今あるコードは置き換わります（Ctrl+Zで戻せます）。'))) return;
   snap();
-  const unit = $('#detUnit').value; let placed = 0, failed = 0, prev = null;
+  const unit = $('#detUnit').value, readP = $('#detPow').value === 'read'; let placed = 0, failed = 0, prev = null;
   song.measures.forEach((m, mi) => {
     delete m.ch;
     if (!m.events.length) return;
@@ -1910,7 +1935,8 @@ $('#detAuto').onclick = async () => {
       const w = collect(mi, t, Math.min(cap, t + step)); if (!w.size) continue;
       const r = analyzeChord(w);
       if (r.error){ failed++; continue; }
-      if (r.best.name !== prev){ if (!m.ch) m.ch = {}; m.ch[t] = r.best.name; prev = r.best.name; placed++; }
+      const nm = readP ? readPower(r.best) : r.best.name;
+      if (nm !== prev){ if (!m.ch) m.ch = {}; m.ch[t] = nm; prev = nm; placed++; }
     }
   });
   changed(); toast(placed + 'か所にコードを付けました' + (failed ? '（判定できなかった区間：' + failed + '）' : ''));
