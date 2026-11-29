@@ -1,0 +1,45 @@
+{
+  "name": "EasyTab タブ譜エディタ",
+  "short_name": "EasyTab",
+  "description": "テンキーで入力できるギターTAB譜エディタ。変拍子・7弦・再生・PDF対応。",
+  "lang": "ja",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2b211c",
+  "theme_color": "#2b211c",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "スマホ再生画面",
+      "url": "./index.html#player"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./index.html",
+      "accept": {
+        "application/json": [
+          ".json"
+        ]
+      }
+    }
+  ]
+}
