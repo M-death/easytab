@@ -40,6 +40,8 @@ button,select,input,textarea{font:inherit;color:inherit}
 .bar label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
 .bar input[type=checkbox]{accent-color:var(--acc);width:16px;height:16px}
 .lbl{color:#c9b8ab;font-size:12px}
+.ver{font-size:11px;font-weight:400;color:#c9b8ab;letter-spacing:0}
+.pver{font-size:11px;color:#c9b8ab;white-space:nowrap}
 .flbl{font-size:12px;color:#e9dcd2;background:#1d1612;border:1px solid var(--line);border-radius:6px;padding:3px 8px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flbl b{color:var(--acc)}
 #status{background:#efe8df;border-bottom:1px solid #d6ccc0;padding:5px 14px;display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#3d342d;align-items:center}
@@ -130,7 +132,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 <div id="ed" class="view">
   <div class="bar">
     <div class="grp">
-      <span class="brand">EasyTab</span>
+      <span class="brand">EasyTab <span class="ver" title="アプリのバージョン"></span></span>
       <span id="fileLbl" class="flbl"></span>
       <button id="bNew">新規</button>
       <button id="bOpen" title="Ctrl+O">開く</button>
@@ -220,7 +222,7 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="pbar">
     <button id="pOpen">開く</button>
     <button id="pCloud" hidden>クラウド</button>
-    <div class="ptitle" id="pTitle"></div>
+    <div class="ptitle" id="pTitle"></div><span class="ver pver"></span>
     <button id="pZo" aria-label="小さく">A−</button><button id="pZi" aria-label="大きく">A＋</button>
     <button id="pToEd">編集</button>
   </div>
@@ -389,6 +391,8 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
+const APP_VERSION = '1.6.1';
+const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
 const SN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
@@ -2242,6 +2246,8 @@ const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const startView = location.hash === '#player' ? 'pv' : location.hash === '#editor' ? 'ed' : (coarse && innerWidth < 900 ? 'pv' : 'ed');
 clampCur();
 updFileLabel();
+document.querySelectorAll('.ver').forEach(el => { el.textContent = 'v' + APP_VERSION; el.title = 'バージョン ' + APP_VERSION + '（' + APP_DATE + '）'; });
+document.querySelectorAll('.credit').forEach(el => el.insertAdjacentText('beforeend', '　・　v' + APP_VERSION));
 setView(startView);
 window.__et = {openHandle: async h => { try { const f = await h.getFile(); loadSong(normalize(JSON.parse(await f.text())), h.name, h); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
 }
