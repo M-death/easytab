@@ -103,6 +103,17 @@ svg.sys{display:block;max-width:100%;height:auto}
 #pPos{font-size:13px;color:#d9c8bb}
 #pScore{padding:8px}
 #pScore .sheet{padding:14px 10px 24px}
+#comp{background:#f6f1ea;border-bottom:1px solid #d6ccc0;padding:6px 12px 4px;color:#3d342d}
+.crow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;margin-bottom:4px}
+.clbl{font-size:12px;color:#7a6a5e}
+.csep{width:1px;height:20px;background:#d6ccc0;margin:0 4px}
+#comp select,#comp button{border:1px solid #cfc4b8;background:#fff;border-radius:6px;padding:3px 8px;min-height:30px;cursor:pointer}
+#comp button:hover{background:#f1ebe4}
+#fb svg{display:block;width:100%;height:auto;cursor:pointer;user-select:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{border:1px solid #cfc4b8;background:#fff;border-radius:16px;padding:5px 12px;cursor:pointer;min-height:34px;font-weight:700}
+.chips button:hover{background:#f1ebe4}
+.bar button.on{background:#6b4a36;border-color:var(--acc);color:#fff}
 .credit{text-align:center;font-size:12px;color:#8a7a6e;margin:14px 0 4px}
 .credit a{color:inherit}
 @media print{body{overflow:visible}.bar,#status,.menu,.modal,#toast,.credit{display:none!important}.score{overflow:visible;padding:0}.sheet{box-shadow:none;padding:0}svg.sys{break-inside:avoid}}
@@ -170,11 +181,29 @@ svg.sys{display:block;max-width:100%;height:auto}
       <button id="bZoomOut" title="Ctrl+ホイールでも変更できます">A−</button><span id="zoomV">100%</span><button id="bZoomIn">A＋</button>
       <button id="bUndo" title="Ctrl+Z">↶</button><button id="bRedo" title="Ctrl+Y">↷</button>
       <button id="bHelp">キー操作</button>
+      <button id="bComp" title="スケール・コード・指板を表示">作曲モード</button>
       <button id="bInstall" hidden>アプリとしてインストール</button>
       <button id="bToPlayer">スマホ表示</button>
     </div>
   </div>
   <div id="status"></div>
+  <div id="comp" hidden>
+    <div class="crow">
+      <span class="clbl">スケール</span><select id="cRoot" aria-label="スケールの主音"></select><select id="cScale" aria-label="スケールの種類"><option value="">なし</option></select>
+      <span class="csep"></span>
+      <span class="clbl">コード</span><button id="cChord" title="C キー">ここにコードを置く（C）</button><span>今のコード：<b id="cNow">—</b></span>
+      <span class="csep"></span>
+      <span class="clbl">和音判定</span><b id="cDetect">—</b>
+      <span class="csep"></span>
+      <span class="clbl">スウィープ</span>
+      <select id="swStr" aria-label="スウィープの弦数"><option value="3">3弦</option><option value="5" selected>5弦</option><option value="6">6弦</option><option value="7">7弦</option></select>
+      <select id="swRh" aria-label="スウィープのリズム"><option value="16">16分</option><option value="16t">16分3連</option><option value="32">32分</option></select>
+      <button id="swIns" title="今のコードでアルペジオを挿入">挿入</button>
+      <span class="csep"></span>
+      <label><input type="checkbox" id="cNames" checked>音名を表示</label>
+    </div>
+    <div id="fb" title="クリックでその弦・フレットを入力"></div>
+  </div>
   <main id="score" class="score"><div id="sheet" class="sheet"><div id="head" class="head"></div><div id="systems"></div></div><div class="credit">EasyTab タブ譜エディタ ・ 作：エムデス（M-Death） ・ <a href="https://github.com/M-death/easytab">GitHub</a></div></main>
 </div>
 
@@ -231,6 +260,14 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="btns"><button data-close>閉じる</button></div>
 </div></div>
 
+<div id="mChord" class="modal" hidden><div class="card" style="width:min(480px,100%)">
+  <h2>コードを置く</h2>
+  <p style="margin:0 0 8px;font-size:13px;color:#5c5047">カーソルの位置から、次のコードまでがこのコードになります。</p>
+  <input id="chIn" type="text" placeholder="例：Am、C、F#m7、E5、Gsus4" autocomplete="off">
+  <div id="chDia" class="chips"></div>
+  <div class="btns"><button id="chDel">このコードを消す</button><button data-close>キャンセル</button><button id="chOk" class="primary">決定</button></div>
+</div></div>
+
 <div id="mHelp" class="modal" hidden><div class="card" style="width:min(640px,100%)">
   <h2>キー操作（テンキーは NumLock をオンに）</h2>
   <div class="help-grid">
@@ -264,6 +301,11 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>T L</kbd><span>タイ / スラー</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
+    <h3>作曲モード</h3>
+    <kbd>作曲モード</kbd><span>スケール・コード・指板を表示。スケール外の音は赤く表示（入力はできます）</span>
+    <kbd>指板をクリック</kbd><span>その弦・フレットを入力。手の届く範囲が濃く、ルートは橙、コード構成音は青い輪</span>
+    <kbd>C</kbd><span>カーソル位置にコードを置く（スケールの和音から選べます）</span>
+    <kbd>スウィープ挿入</kbd><span>今のコードのアルペジオ（上り→下り、ピッキング記号付き）をカーソル位置に入れる</span>
     <h3>再生・表示</h3>
     <kbd>Shift + Space</kbd><span>カーソルの小節から再生 / 停止</span>
     <h3>反復記号</h3>
@@ -331,6 +373,62 @@ const EV_MARKS = [
 ];
 const GROUPS = [['h','p','sl','tie','slur'], ['b','b2','br'], ['dn','up'], ['x','harm','gh']];
 const DUR_NAME = {1:'全音符', 2:'2分', 4:'4分', 8:'8分', 16:'16分', 32:'32分'};
+/* ---- music theory (composition mode) ---- */
+const SCALES = [
+  {id:'major', name:'メジャー（アイオニアン）', iv:[0,2,4,5,7,9,11]},
+  {id:'minor', name:'ナチュラルマイナー（エオリアン）', iv:[0,2,3,5,7,8,10]},
+  {id:'harm', name:'ハーモニックマイナー', iv:[0,2,3,5,7,8,11]},
+  {id:'melo', name:'メロディックマイナー', iv:[0,2,3,5,7,9,11]},
+  {id:'mapen', name:'メジャーペンタトニック', iv:[0,2,4,7,9]},
+  {id:'mipen', name:'マイナーペンタトニック', iv:[0,3,5,7,10]},
+  {id:'blues', name:'ブルース', iv:[0,3,5,6,7,10]},
+  {id:'dorian', name:'ドリアン', iv:[0,2,3,5,7,9,10]},
+  {id:'phryg', name:'フリジアン', iv:[0,1,3,5,7,8,10]},
+  {id:'lydian', name:'リディアン', iv:[0,2,4,6,7,9,11]},
+  {id:'mixo', name:'ミクソリディアン', iv:[0,2,4,5,7,9,10]},
+  {id:'locrian', name:'ロクリアン', iv:[0,1,3,5,6,8,10]},
+  {id:'phrdom', name:'フリジアンドミナント', iv:[0,1,4,5,7,8,10]},
+  {id:'hunmin', name:'ハンガリアンマイナー', iv:[0,2,3,6,7,8,11]},
+  {id:'dimhw', name:'コンビネーションディミニッシュ', iv:[0,1,3,4,6,7,9,10]},
+];
+const CHORD_Q = [
+  ['5',[0,7]], ['',[0,4,7]], ['m',[0,3,7]], ['7',[0,4,7,10]], ['m7',[0,3,7,10]], ['maj7',[0,4,7,11]],
+  ['dim',[0,3,6]], ['sus4',[0,5,7]], ['sus2',[0,2,7]], ['aug',[0,4,8]], ['m7b5',[0,3,6,10]], ['dim7',[0,3,6,9]],
+  ['6',[0,4,7,9]], ['m6',[0,3,7,9]], ['add9',[0,2,4,7]], ['madd9',[0,2,3,7]], ['9',[0,2,4,7,10]], ['m9',[0,2,3,7,10]], ['mM7',[0,3,7,11]], ['7sus4',[0,5,7,10]],
+];
+const PC = {C:0, D:2, E:4, F:5, G:7, A:9, B:11};
+function parseChord(name){
+  const m = String(name || '').trim().match(/^([A-Ga-g])([#♯b♭]?)([^/]*)(?:\/([A-Ga-g][#♯b♭]?))?$/);
+  if (!m) return null;
+  let root = PC[m[1].toUpperCase()]; if (m[2] === '#' || m[2] === '♯') root++; if (m[2] === 'b' || m[2] === '♭') root--;
+  let q = m[3].trim().replace(/^(M7|Maj7|△7|△)$/, 'maj7').replace(/^(min|-)/, 'm').replace(/^°7$/, 'dim7').replace(/^°$/, 'dim').replace(/^ø7?$/, 'm7b5').replace(/^\+$/, 'aug').replace(/^m7-5$/, 'm7b5').replace(/^mmaj7$/i, 'mM7');
+  const t = CHORD_Q.find(x => x[0] === q); if (!t) return null;
+  root = ((root % 12) + 12) % 12;
+  return {root, q, pcs: t[1].map(i => (root + i) % 12)};
+}
+function detectChord(midis, flat){
+  const sorted = [...midis].sort((a, b) => a - b);
+  const pcs = [...new Set(sorted.map(m => m % 12))];
+  if (pcs.length < 2) return '';
+  const bass = sorted[0] % 12;
+  const cands = [bass, ...pcs.filter(p => p !== bass)];
+  for (const r of cands) for (const [q, iv] of CHORD_Q){
+    if (iv.length !== pcs.length) continue;
+    const rel = new Set(pcs.map(p => (p - r + 12) % 12));
+    if (iv.every(i => rel.has(i))) return nn(r, flat) + q + (r !== bass ? '/' + nn(bass, flat) : '');
+  }
+  return '';
+}
+function scalePcs(comp){ if (!comp) return null; const sc = SCALES.find(x => x.id === comp.scale); return sc ? new Set(sc.iv.map(i => (comp.root + i) % 12)) : null; }
+function diatonic(comp, flat){
+  const sc = SCALES.find(x => x.id === comp.scale); if (!sc || sc.iv.length !== 7) return [];
+  return sc.iv.map((_, d) => {
+    const r = (comp.root + sc.iv[d]) % 12, th = (comp.root + sc.iv[(d + 2) % 7]) % 12, fi = (comp.root + sc.iv[(d + 4) % 7]) % 12;
+    const a = (th - r + 12) % 12, b = (fi - r + 12) % 12;
+    const q = a === 4 && b === 7 ? '' : a === 3 && b === 7 ? 'm' : a === 3 && b === 6 ? 'dim' : a === 4 && b === 8 ? 'aug' : '?';
+    return q === '?' ? null : nn(r, flat) + q;
+  }).filter(Boolean);
+}
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-5);
 
 function newSong(){
@@ -379,10 +477,12 @@ function normalize(o){
     })};
     if (m && m.rs) mm.rs = true;
     if (m && m.re) mm.re = Math.max(2, Math.min(16, m.re | 0 || 2));
+    if (m && m.ch && typeof m.ch === 'object'){ const c = {}; for (const k in m.ch){ const t = Math.round(+k); if (t >= 0 && t < 4096 && typeof m.ch[k] === 'string' && m.ch[k].trim()) c[t] = m.ch[k].trim().slice(0, 16); } if (Object.keys(c).length) mm.ch = c; }
     if (m && Array.isArray(m.vo)){ const v = [...new Set(m.vo.map(x => x | 0).filter(x => x >= 1 && x <= 9))].sort(); if (v.length) mm.vo = v; }
     return mm;
   });
   if (!s.measures.length) s.measures = [{ts:[4,4], events:[]}];
+  if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   return s;
 }
 function seqOf(song){
@@ -440,7 +540,9 @@ function headHTML(song){
    ========================================================= */
 function render(song, o){
   const z = o.zoom || 1, fs = 14 * z, gap = fs * 1.4, n = song.strings, staffH = gap * (n - 1);
-  const topA = fs * 4.7, botA = fs * 3.7, sysH = topA + staffH + botA;
+  const hasCh = song.measures.some(m => m.ch && Object.keys(m.ch).length);
+  const topA = fs * (hasCh ? 5.5 : 4.7), botA = fs * 3.7, sysH = topA + staffH + botA;
+  const tint = o.scale || null;
   const labelW = fs * 1.9, padX = fs * 0.4, W = Math.max(320, o.width);
   const ms = song.measures, cur = o.cursor, ro = !!o.readOnly, lastMi = ms.length - 1;
   const FN_ = 'Arial,Helvetica,sans-serif', PAPER = '#fffdf8';
@@ -504,7 +606,7 @@ function render(song, o){
       const {b, m} = q;
       if (m.rs){ const x0 = q.mx0; P.push(vline(x0 + fs * .12, fs * .22) + vline(x0 + fs * .42, bw) + repDots(x0 + fs * .68)); }
       if (m.vo){
-        const vy = staffTop - fs * 4.15, cont = voKey(ms[b.mi - 1]) === voKey(m) && msys[b.mi - 1] === si;
+        const vy = staffTop - fs * (hasCh ? 4.95 : 4.15), cont = voKey(ms[b.mi - 1]) === voKey(m) && msys[b.mi - 1] === si;
         const xa = cont ? q.mx0 : q.mx0 + fs * .15, xb = m.re || voKey(ms[b.mi + 1]) !== voKey(m) ? q.mx1 - fs * .15 : q.mx1;
         P.push(`<line x1="${xa}" x2="${xb}" y1="${vy}" y2="${vy}" stroke="#222" stroke-width="${bw}"/>`);
         if (!cont){
@@ -541,7 +643,8 @@ function render(song, o){
           let t = String(nd.f);
           if (mk.includes('x')) t = '×'; else if (mk.includes('harm')) t = '<' + nd.f + '>'; else if (mk.includes('gh')) t = '(' + nd.f + ')';
           const f2 = fs * (t.length > 3 ? .8 : .98);
-          P.push(`<text x="${p.cx}" y="${y}" dy=".36em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${f2}" fill="#111" stroke="${PAPER}" stroke-width="${fs * .38}" paint-order="stroke">${esc(t)}</text>`);
+          const outSc = tint && !mk.includes('x') && !tint.has((song.tuning[s] + nd.f) % 12);
+          P.push(`<text x="${p.cx}" y="${y}" dy=".36em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${f2}" fill="${outSc ? '#d1452b' : '#111'}" stroke="${PAPER}" stroke-width="${fs * .38}" paint-order="stroke">${esc(t)}</text>`);
           const conn = mk.find(x => ['h','p','tie','slur','sl'].includes(x));
           if (conn){
             let nk = nextOnString(song, seq, k2, sk);
@@ -594,6 +697,17 @@ function render(song, o){
         sysEvs.push({p, pm: em.includes('pm')});
         rh.push({p, st, e}); st += evT(e);
       });
+      if (m.ch){
+        const starts = []; let acc = 0; m.events.forEach((e, ei) => { starts.push([acc, ei]); acc += evT(e); });
+        for (const tk in m.ch){
+          const t = +tk; let x = null;
+          const hit = starts.find(z => z[0] === t);
+          if (hit) x = q.evs[hit[1]].x0;
+          else if (t >= acc){ const sp = pos[b.mi + ':' + m.events.length]; x = sp && sp.si === si ? sp.x0 : q.mx1 - fs * 2; }
+          else { const prv = starts.filter(z => z[0] < t).pop(); x = prv ? q.evs[prv[1]].x0 + fs * .6 : q.mx0 + fs * .6; }
+          P.push(`<text x="${x + fs * .15}" y="${staffTop - fs * 3.55}" font-family="${FN_}" font-weight="700" font-size="${fs * .82}" fill="#7a3d1c">${esc(m.ch[tk])}</text>`);
+        }
+      }
       // rhythm
       const beamable = r => hasN(r.e) && r.e.d >= 8;
       const runs = []; let i = 0;
@@ -1204,11 +1318,11 @@ function toggleEvMark(k){
 /* render + status */
 function renderEd(scroll){
   const sheet = $('#sheet'), w = Math.max(360, sheet.clientWidth - 40);
-  lay = render(song, {width: w, zoom, cursor: cur});
+  lay = render(song, {width: w, zoom, cursor: cur, scale: compOn ? scalePcs(song.comp) : null});
   $('#head').innerHTML = headHTML(song);
   $('#systems').innerHTML = lay.html;
   sysEls = [...$('#systems').querySelectorAll('svg.sys')];
-  updStatus(); syncControls();
+  updStatus(); syncControls(); if (compOn) renderComp();
   if (lastPos) showPlayhead(lastPos[0], lastPos[1], false);
   if (scroll) ensureVisible(sysEls[lay.msys[cur.mi]]);
 }
@@ -1366,6 +1480,7 @@ document.addEventListener('keydown', ev => {
   else if (k === 'Insert') insEvent();
   else if (k === 'Escape'){ closeMenu(); pendMod = 0; updStatus(); }
   else if (k === '?' || k === 'F1') openModal('#mHelp');
+  else if (k.toLowerCase() === 'c' && !ev.shiftKey) openChord();
   else if (LETTER[k.toLowerCase()] && !ev.shiftKey){ const [t, mk] = LETTER[k.toLowerCase()]; t === 'n' ? toggleNoteMark(mk) : toggleEvMark(mk); }
   else return;
   ev.preventDefault();
@@ -1515,6 +1630,153 @@ $('#bUndo').onclick = undo; $('#bRedo').onclick = redo;
 $('#bHelp').onclick = () => openModal('#mHelp');
 /* keep keyboard focus on the score after toolbar clicks */
 document.querySelectorAll('.bar button').forEach(b => b.addEventListener('click', () => b.blur()));
+
+/* =========================================================
+   APP: composition mode
+   ========================================================= */
+let compOn = lsGet('easytab-comp') === '1';
+const cRoot = $('#cRoot'), cScale = $('#cScale');
+cRoot.innerHTML = SN.map((_, i) => `<option value="${i}">${nn(i, false)}${SN[i] !== FN[i] ? ' / ' + FN[i] : ''}</option>`).join('');
+cScale.innerHTML += SCALES.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+function setComp(on){ compOn = on; lsSet('easytab-comp', on ? '1' : '0'); $('#comp').hidden = !on; $('#bComp').classList.toggle('on', on); renderEd(false); }
+$('#bComp').onclick = () => setComp(!compOn);
+cRoot.onchange = cScale.onchange = () => {
+  snap();
+  if (cScale.value) song.comp = {root: +cRoot.value, scale: cScale.value}; else delete song.comp;
+  changed(); cRoot.blur(); cScale.blur();
+};
+$('#cNames').onchange = () => renderComp();
+function curTick(){ const m = curM(); let t = 0; for (let i = 0; i < cur.ei && i < m.events.length; i++) t += evT(m.events[i]); return t; }
+function chordAt(mi, tick){
+  for (let i = mi; i >= 0; i--){
+    const ch = song.measures[i].ch; if (!ch) continue;
+    const ks = Object.keys(ch).map(Number).filter(t => i < mi || t <= tick).sort((a, b) => a - b);
+    if (ks.length) return ch[ks[ks.length - 1]];
+  }
+  return null;
+}
+function anchorFret(){
+  const {seq, idx} = seqOf(song);
+  let k = idx[cur.mi + ':' + cur.ei]; if (k == null) k = seq.length;
+  for (let j = Math.min(k, seq.length - 1); j >= 0 && j >= k - 8; j--){
+    const e = evAt(song, seq[j]); const fs_ = Object.values(e.n).map(n => n.f).filter(f => f > 0);
+    if (fs_.length) return Math.round(fs_.reduce((a, b) => a + b, 0) / fs_.length);
+  }
+  return null;
+}
+function renderComp(){
+  const comp = song.comp;
+  cRoot.value = comp ? comp.root : (cRoot.value || 4); cScale.value = comp ? comp.scale : '';
+  const chName = chordAt(cur.mi, curTick()), ch = parseChord(chName);
+  $('#cNow').textContent = chName || '—';
+  const e = curE(); const midis = e ? Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => song.tuning[k] + e.n[k].f) : [];
+  $('#cDetect').textContent = detectChord(midis, song.flat) || '—';
+  // fretboard
+  const box = $('#fb'), W = Math.max(500, box.clientWidth || 900), n = song.strings, FR = 24;
+  const lw = 34, rowH = 19, top = 8, cw = (W - lw - 8) / (FR + 1), H = top + rowH * (n - 1) + 30;
+  const sc = scalePcs(comp), anc = anchorFret(), names = $('#cNames').checked;
+  const P = [];
+  P.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#fbf8f3"/>`);
+  P.push(`<rect x="${lw}" y="${top + cur.s * rowH - rowH / 2}" width="${W - lw - 8}" height="${rowH}" fill="#e3ecfb"/>`);
+  if (anc != null){ const a = Math.max(0, anc - 4), b = Math.min(FR, anc + 4); P.push(`<rect x="${lw + a * cw}" y="${top - rowH / 2}" width="${(b - a + 1) * cw}" height="${rowH * n}" fill="rgba(224,122,58,.10)" rx="4"/>`); }
+  for (let f = 0; f <= FR + 1; f++){ const x = lw + f * cw; P.push(`<line x1="${x}" x2="${x}" y1="${top - rowH / 2}" y2="${top + rowH * (n - .5)}" stroke="${f === 1 ? '#555' : '#d8cfc4'}" stroke-width="${f === 1 ? 2.5 : 1}"/>`); }
+  for (let s2 = 0; s2 < n; s2++){
+    const y = top + s2 * rowH;
+    P.push(`<line x1="${lw}" x2="${W - 8}" y1="${y}" y2="${y}" stroke="#9a8a7e" stroke-width="${0.8 + s2 * .18}"/>`);
+    P.push(`<text x="${lw / 2}" y="${y}" dy=".35em" text-anchor="middle" font-family="Arial" font-weight="700" font-size="11" fill="${s2 === cur.s ? '#2f6fde' : '#8a5a3c'}">${esc(nn(song.tuning[s2], song.flat))}</text>`);
+    for (let f = 0; f <= FR; f++){
+      const pc = (song.tuning[s2] + f) % 12, cx = lw + f * cw + cw / 2;
+      const inSc = sc ? sc.has(pc) : false, isRoot = comp && pc === comp.root, isCh = ch && ch.pcs.includes(pc);
+      const near = anc == null || (f >= anc - 4 && f <= anc + 4);
+      P.push(`<rect data-s="${s2}" data-f="${f}" x="${cx - cw / 2}" y="${y - rowH / 2}" width="${cw}" height="${rowH}" fill="transparent"/>`);
+      if (!inSc && !isCh) continue;
+      const r = Math.min(cw * .42, rowH * .44);
+      const fill = isRoot ? '#e07a3a' : inSc ? (near ? '#8a5a3c' : '#cbbcae') : '#fff';
+      P.push(`<circle cx="${cx}" cy="${y}" r="${r}" fill="${fill}" ${isCh ? `stroke="#2f6fde" stroke-width="2.4"` : ''} pointer-events="none"/>`);
+      if (names) P.push(`<text x="${cx}" y="${y}" dy=".35em" text-anchor="middle" font-family="Arial" font-size="${Math.min(10, r * 1.15)}" font-weight="700" fill="${isRoot || (inSc && near) ? '#fff' : '#4a3f37'}" pointer-events="none">${esc(nn(pc, song.flat))}</text>`);
+    }
+  }
+  const e2 = curE(), cf = e2 && e2.n[cur.s] ? e2.n[cur.s].f : null;
+  if (cf != null && cf <= FR) P.push(`<rect x="${lw + cf * cw + 1.5}" y="${top + cur.s * rowH - rowH / 2 + 1.5}" width="${cw - 3}" height="${rowH - 3}" fill="none" stroke="#2f6fde" stroke-width="2.5" rx="4" pointer-events="none"/>`);
+  for (const f of [0, 3, 5, 7, 9, 12, 15, 17, 19, 21, 24]) P.push(`<text x="${lw + f * cw + cw / 2}" y="${H - 8}" text-anchor="middle" font-family="Arial" font-size="11" fill="${f % 12 === 0 && f ? '#8a5a3c' : '#9a8a7e'}" font-weight="${f === 12 || f === 24 ? 700 : 400}">${f}</text>`);
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${P.join('')}</svg>`;
+}
+$('#fb').addEventListener('click', ev => {
+  const t = ev.target.closest('rect[data-f]'); if (!t) return;
+  const s2 = +t.dataset.s, f = +t.dataset.f;
+  snap();
+  cur.s = s2;
+  const m = curM(); let e = m.events[cur.ei], created = false;
+  if (!e){ e = {d: lastDur, dot:false, n:{}}; m.events.push(e); created = true; }
+  const k = String(s2), nd = e.n[k];
+  typed.push({s: k, prev: nd ? JSON.parse(JSON.stringify(nd)) : null, created});
+  e.n[k] = Object.assign({}, nd || {}, {f}); fresh = false;
+  changed();
+  if ($('#audition').checked) eng.audition(song.tuning[s2] + f);
+});
+function openChord(){
+  const t = curTick(), m = curM(), exist = m.ch && m.ch[t];
+  $('#chIn').value = exist || '';
+  const dia = song.comp ? diatonic(song.comp, song.flat) : [];
+  $('#chDia').innerHTML = dia.length ? dia.map(c => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('') : '<span style="font-size:12px;color:#8a7a6e">7音のスケールを選ぶと、そのスケールの和音がここに並びます。</span>';
+  $('#chDel').hidden = !exist;
+  openModal('#mChord'); setTimeout(() => $('#chIn').focus(), 40);
+}
+function setChord(name){
+  const t = curTick(), m = curM();
+  snap();
+  if (name){ if (!m.ch) m.ch = {}; m.ch[t] = name; } else if (m.ch){ delete m.ch[t]; if (!Object.keys(m.ch).length) delete m.ch; }
+  closeModal('#mChord'); changed();
+}
+$('#chDia').addEventListener('click', ev => { const b = ev.target.closest('button[data-c]'); if (b) setChord(b.dataset.c); });
+$('#chOk').onclick = () => {
+  const v = $('#chIn').value.trim();
+  if (v && !parseChord(v)) { toast('そのコード名は読み取れませんでした（例：Am、F#m7、E5）'); return; }
+  setChord(v);
+};
+$('#chIn').addEventListener('keydown', ev => { if (ev.key === 'Enter'){ ev.preventDefault(); $('#chOk').click(); } });
+$('#chDel').onclick = () => setChord('');
+$('#cChord').onclick = openChord;
+/* sweep arpeggio */
+function sweepShape(ch, nStr){
+  const n = song.strings, strs = [];
+  for (let i = Math.min(nStr, n) - 1; i >= 0; i--) strs.push(i);   // low -> high
+  let best = null;
+  for (let p = 0; p <= 19; p++){
+    const pick = []; let ok = true;
+    for (const s2 of strs){
+      let fr = null;
+      for (let f = p; f <= p + 4; f++) if (ch.pcs.includes((song.tuning[s2] + f) % 12)){ fr = f; break; }
+      if (fr == null){ ok = false; break; }
+      pick.push([s2, fr]);
+    }
+    if (!ok) continue;
+    const frs = pick.map(x => x[1]), span = Math.max(...frs) - Math.min(...frs);
+    const rootLow = (song.tuning[pick[0][0]] + pick[0][1]) % 12 === ch.root;
+    const anc = anchorFret();
+    const score = span * 2 + (rootLow ? 0 : 6) + (anc != null ? Math.abs(p - anc) * .5 : p * .1);
+    if (!best || score < best.score) best = {score, pick};
+  }
+  return best && best.pick;
+}
+$('#swIns').onclick = () => {
+  const name = chordAt(cur.mi, curTick()), ch = parseChord(name);
+  if (!ch){ toast('先に「ここにコードを置く」でコードを指定してください'); return; }
+  const shape = sweepShape(ch, +$('#swStr').value); if (!shape){ toast('この弦数では形が見つかりませんでした'); return; }
+  const rh = $('#swRh').value, d = rh === '32' ? 32 : 16, tri = rh === '16t';
+  const seqN = shape.map((x, i) => ({s: x[0], f: x[1], dir: 'dn'})).concat(shape.slice(0, -1).reverse().map(x => ({s: x[0], f: x[1], dir: 'up'})));
+  snap();
+  for (const nt of seqN){
+    const e = {d, dot:false, n:{[nt.s]: {f: nt.f}}, m:[nt.dir]}; if (tri) e.t = true;
+    const m = curM(); m.events.splice(cur.ei, 0, e); cur.ei++;
+    if (isFull(m) && cur.ei >= m.events.length){
+      if (cur.mi === song.measures.length - 1) song.measures.push({ts: m.ts.slice(), events: []});
+      cur.mi++; cur.ei = 0;
+    }
+  }
+  resetT(); changed(); toast(name + ' のスウィープを入れました');
+};
+$('#comp').hidden = !compOn; $('#bComp').classList.toggle('on', compOn);
 
 /* =========================================================
    APP: mobile player view
