@@ -332,6 +332,20 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="btns"><button id="shCopy">コピー</button><button id="shSave">テキストで保存</button><button data-close class="primary">閉じる</button></div>
 </div></div>
 
+<div id="mPdf" class="modal" hidden><div class="card" style="width:min(460px,100%)">
+  <h2>PDFにする</h2>
+  <div class="row">
+    <div><label for="pdfOrient">用紙</label><select id="pdfOrient"><option value="p">A4 縦</option><option value="l">A4 横</option></select></div>
+  </div>
+  <div class="row">
+    <div><label for="pdfPer">1段の小節数</label><select id="pdfPer"><option value="0">自動（画面の文字の大きさに合わせる）</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></div>
+    <div><label for="pdfLines">1ページの段数</label><select id="pdfLines"><option value="0">自動（入るだけ）</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>10</option><option>12</option></select></div>
+  </div>
+  <p id="pdfEst" style="margin:12px 0 0;font-size:14px;font-weight:700"></p>
+  <p style="margin:4px 0 0;font-size:12px;color:#8a7a6e">段数を決めると、その段数が1ページに収まるように譜面を縮めます。小節数を多くすると、そのぶん音符の間隔が詰まります。設定は曲ファイルに一緒に保存されます。</p>
+  <div class="btns"><button data-close>キャンセル</button><button id="pdfGo" class="primary">PDFを作成</button></div>
+</div></div>
+
 <div id="mEst" class="modal" hidden><div class="card" style="width:min(520px,100%)">
   <h2>この曲のスケール候補</h2>
   <p id="estNote" style="margin:0 0 10px;font-size:13px;color:#5c5047"></p>
@@ -407,7 +421,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.8.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -587,6 +601,7 @@ function normalize(o){
     const g = o.gt2, st = g.strings === 7 ? 7 : 6;
     s.gt2 = {on: !!g.on, strings: st, tuning: normTun(g, st), tuningId: typeof g.tuningId === 'string' ? g.tuningId : 'custom', flat: !!g.flat, mute: ['none','1','2'].includes(g.mute) ? g.mute : 'none', view: g.view === 'single' ? 'single' : 'stack'};
   }
+  if (o.pdf && typeof o.pdf === 'object') s.pdf = {orient: o.pdf.orient === 'l' ? 'l' : 'p', perLine: Math.max(0, Math.min(16, o.pdf.perLine | 0)), lines: Math.max(0, Math.min(20, o.pdf.lines | 0))};
   if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   return s;
 }
@@ -734,8 +749,9 @@ function render(song, o){
   });
   if (o.widthsOnly) return boxes.map(b => b.w);
   const xS = padX + labelW, avail = W - padX - xS;
-  const systems = []; let c = [], u = 0;
-  for (const b of boxes){ if (c.length && u + b.w > avail){ systems.push(c); c = []; u = 0; } c.push(b); u += b.w; }
+  const systems = []; let c = [], u = 0, kPrevSum = 0, kPrevN = 0;
+  const perLine = o.perLine | 0;
+  for (const b of boxes){ if (c.length && (perLine ? c.length >= perLine : u + b.w > avail)){ systems.push(c); c = []; u = 0; } c.push(b); u += b.w; }
   if (c.length) systems.push(c);
   const {seq, idx} = seqOf(song);
   const pos = {}, msys = {}, out = [];
@@ -743,6 +759,11 @@ function render(song, o){
   systems.forEach((sys, si) => {
     const used = sys.reduce((a, b) => a + b.w, 0), last = si === systems.length - 1;
     let k = avail / used; if (k < 1) k = 1; if (last && used < avail * 0.72) k = 1;
+    if (perLine){
+      const full = sys.length >= perLine || !last;
+      k = full ? avail / used : Math.min(avail / used, kPrevN ? kPrevSum / kPrevN : avail / used);
+      if (full){ kPrevSum += k; kPrevN++; }
+    }
     const staffTop = topA, Y = s => staffTop + s * gap;
     let x = xS; const mq = [];
     for (const b of sys){
@@ -1449,17 +1470,43 @@ function svgToCanvas(svg, scale){
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });
 }
-async function exportPDF(song, zoom, active){
+function pdfOpts(song){ const o = song.pdf || {}; return {orient: o.orient === 'l' ? 'l' : 'p', perLine: o.perLine | 0, lines: o.lines | 0}; }
+function planPDF(song, zoom, active, opt){
+  const land = opt.orient === 'l', PW = land ? 297 : 210, PH = land ? 210 : 297, M = 12, CW = PW - M * 2, FOOT = 8;
+  const LW = land ? 1080 : 760, lay = renderDoc(song, {width: LW, zoom, readOnly: true, active: active || 0, perLine: opt.perLine});
+  const k = CW / LW, memoN = (song.info.memo || '').split('\n').filter(Boolean).length, hh = 70 + memoN * 18, headMM = hh * k + 2;
+  const sys = lay.svgs.map(svg => { const m = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/); return {svg, w: +m[1], h: +m[2]}; });
+  const pages = []; let pg = [], y = M + headMM, first = true;
+  const pageAvail = isFirst => PH - M - FOOT - (isFirst ? M + headMM : M);
+  if (opt.lines > 0){
+    for (let i = 0; i < sys.length; i += opt.lines){
+      const chunk = sys.slice(i, i + opt.lines), isFirst = pages.length === 0, avail = pageAvail(isFirst);
+      const fullH = opt.lines * (sys[0].h * (CW / sys[0].w));
+      const sc = Math.min(1, avail / fullH);
+      let yy = isFirst ? M + headMM : M;
+      pages.push(chunk.map(sy => { const ww = Math.min(CW, sy.w * k) * sc, hmm = sy.h * (ww / sy.w), x = M + (CW - ww) / 2, it = {sy, x, y: yy, ww, hmm}; yy += hmm; return it; }));
+    }
+  } else {
+    for (const sy of sys){
+      const ww = Math.min(CW, sy.w * k), hmm = sy.h * (ww / sy.w);
+      if (y + hmm > PH - M - FOOT && pg.length){ pages.push(pg); pg = []; y = M; first = false; }
+      pg.push({sy, x: M, y, ww, hmm}); y += hmm;
+    }
+    if (pg.length) pages.push(pg);
+  }
+  if (!pages.length) pages.push([]);
+  return {pages, PW, PH, M, CW, LW, hh, k, land, systems: sys.length};
+}
+async function exportPDF(song, zoom, active, opt){
+  opt = opt || pdfOpts(song);
   toast('PDFを作成中…');
   await loadJsPDF();
   const {jsPDF} = window.jspdf;
-  const LW = 760, lay = renderDoc(song, {width: LW, zoom, readOnly: true, active: active || 0});
-  const doc = new jsPDF({unit:'mm', format:'a4', orientation:'portrait'});
-  const M = 12, CW = 210 - M * 2, k = CW / LW, PH = 297;
+  const plan = planPDF(song, zoom, active, opt), {PW, PH, M, CW, LW, hh, k} = plan;
+  const doc = new jsPDF({unit:'mm', format:'a4', orientation: plan.land ? 'landscape' : 'portrait'});
   // header via canvas (keeps Japanese text)
   const hc = document.createElement('canvas'), sc = 3, i = song.info;
   const memoLines = (i.memo || '').split('\n').filter(Boolean);
-  const hh = 70 + memoLines.length * 18;
   hc.width = LW * sc; hc.height = hh * sc;
   const g = hc.getContext('2d'); g.scale(sc, sc); g.fillStyle = '#fff'; g.fillRect(0, 0, LW, hh); g.fillStyle = '#111';
   const JF = '"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
@@ -1467,16 +1514,16 @@ async function exportPDF(song, zoom, active){
   g.textAlign = 'right'; g.font = `14px ${JF}`; g.fillStyle = '#333'; if (i.artist) g.fillText(i.artist, LW - 4, 50);
   g.textAlign = 'left'; g.font = `13px ${JF}`; g.fillText('♩ = ' + i.tempo + (i.capo ? '　' + i.capo : '') + '　　チューニング：' + tuningText(song), 4, 64);
   g.fillStyle = '#555'; memoLines.forEach((l, ix) => g.fillText(l, 4, 84 + ix * 18));
-  let y = M;
-  doc.addImage(hc.toDataURL('image/png'), 'PNG', M, y, CW, hh * k); y += hh * k + 2;
-  for (const svg of lay.svgs){
-    const {c, w, h} = await svgToCanvas(svg, 2.5);
-    const ww = Math.min(CW, w * k), hmm = h * (ww / w);
-    if (y + hmm > PH - M){ doc.addPage(); y = M; }
-    doc.addImage(c.toDataURL('image/png'), 'PNG', M, y, ww, hmm); y += hmm;
+  doc.addImage(hc.toDataURL('image/png'), 'PNG', M, M, CW, hh * k);
+  for (let pi = 0; pi < plan.pages.length; pi++){
+    if (pi > 0) doc.addPage();
+    for (const it of plan.pages[pi]){
+      const {c} = await svgToCanvas(it.sy.svg, 2.5);
+      doc.addImage(c.toDataURL('image/png'), 'PNG', it.x, it.y, it.ww, it.hmm);
+    }
   }
   const pages = doc.getNumberOfPages();
-  for (let p = 1; p <= pages; p++){ doc.setPage(p); doc.setFontSize(9); doc.setTextColor(150); doc.text(p + ' / ' + pages, 105, PH - 6, {align:'center'}); }
+  for (let p = 1; p <= pages; p++){ doc.setPage(p); doc.setFontSize(9); doc.setTextColor(150); doc.text(p + ' / ' + pages, PW / 2, PH - 6, {align:'center'}); }
   await saveBlob(safeName(i.title) + '.pdf', doc.output('blob'));
 }
 function sampleSong(){
@@ -1881,7 +1928,26 @@ $('#bSave').onclick = () => saveSong(false);
 $('#bSaveAs').onclick = () => saveSong(true);
 $('#bCloudSave').onclick = () => cloudSave(song);
 $('#bCloudOpen').onclick = () => cloudOpen(s => loadSong(s, '', null));
-$('#bPdf').onclick = () => exportPDF(doc, zoom, part).catch(e => toast(e.message));
+function pdfRead(){ return {orient: $('#pdfOrient').value, perLine: +$('#pdfPer').value, lines: +$('#pdfLines').value}; }
+function pdfEstimate(){
+  try {
+    const opt = pdfRead(), pl = planPDF(doc, zoom, part, opt);
+    const small = pl.pages.some(pg => pg.some(it => it.ww < pl.CW * .7));
+    $('#pdfEst').textContent = '全' + pl.systems + '段 ・ 約' + pl.pages.length + 'ページ' + (small ? '（段数に合わせて小さめになります）' : '');
+  } catch (e){ $('#pdfEst').textContent = ''; }
+}
+$('#bPdf').onclick = () => {
+  const o = pdfOpts(doc);
+  $('#pdfOrient').value = o.orient; $('#pdfPer').value = String(o.perLine); $('#pdfLines').value = String(o.lines);
+  pdfEstimate(); openModal('#mPdf');
+};
+['#pdfOrient', '#pdfPer', '#pdfLines'].forEach(id => $(id).addEventListener('change', pdfEstimate));
+$('#pdfGo').onclick = () => {
+  const opt = pdfRead(), old = JSON.stringify(doc.pdf || {});
+  if (JSON.stringify(opt) !== old){ snap(); doc.pdf = opt; persist(); setDirty(true); }
+  closeModal('#mPdf');
+  exportPDF(doc, zoom, part, opt).catch(e => toast(e.message));
+};
 $('#bInfo').onclick = () => {
   const i = song.info; $('#iTitle').value = i.title; $('#iArtist').value = i.artist; $('#iTempo').value = i.tempo; $('#iCapo').value = i.capo || ''; $('#iMemo').value = i.memo;
   openModal('#mInfo');
