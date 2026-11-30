@@ -371,6 +371,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>B V</kbd><span>チョーキング / ビブラート</span>
     <kbd>T L</kbd><span>タイ / スラー</span>
     <kbd>Shift + T</kbd><span>タッピング（数字の上に T）</span>
+    <kbd>Shift + S</kbd><span>ピックスクラッチ（列全体に付く。フレット番号は不要。空の位置でも入れられます）</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
     <h3>ツインギター</h3>
@@ -406,7 +407,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -454,6 +455,7 @@ const EV_MARKS = [
   {k:'stac', label:'スタッカート ・'},
   {k:'dn', label:'ダウンピッキング ⊓'},
   {k:'up', label:'アップピッキング V'},
+  {k:'scr', label:'ピックスクラッチ（P.S.）', key:'⇧S'},
 ];
 const GROUPS = [['h','p','sl','tie','slur'], ['b','b2','br'], ['dn','up'], ['x','harm','gh']];
 const DUR_NAME = {1:'全音符', 2:'2分', 4:'4分', 8:'8分', 16:'16分', 32:'32分'};
@@ -525,6 +527,8 @@ const evT = e => (DT[e.d] || 24) * (e.dot ? 1.5 : 1) * (e.t ? 2 / 3 : 1);
 const capT = ts => Math.round(ts[0] * 192 / ts[1]);
 const sumT = m => m.events.reduce((a, e) => a + evT(e), 0);
 const hasN = e => !!e && Object.keys(e.n).length > 0;
+const isScr = e => !!e && (e.m || []).includes('scr');
+const sounding = e => hasN(e) || isScr(e);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const toggleIn = (arr, k) => {
   const has = arr.includes(k); let r = arr.filter(x => x !== k);
@@ -868,6 +872,13 @@ function render(song, o){
             gx += fs * .6;
           }
         }
+        if (em.includes('scr')){
+          const xa = p.x0 + p.w * .18, xb = p.x0 + p.w * .82, ya = Y(0) + gap * .2, yb = Y(n - 1) - gap * .2, steps = 10;
+          let d = `M${xa} ${ya}`;
+          for (let i = 1; i <= steps; i++){ const tt = i / steps; d += ` L${xa + (xb - xa) * tt + (i % 2 ? fs * .18 : -fs * .18)} ${ya + (yb - ya) * tt}`; }
+          P.push(`<path d="${d}" fill="none" stroke="#333" stroke-width="${fs * .09}" stroke-linejoin="round"/>`);
+          P.push(`<text x="${p.cx}" y="${staffTop - fs * 1.75}" text-anchor="middle" font-family="${FN_}" font-style="italic" font-weight="700" font-size="${fs * .55}" fill="#333">P.S.</text>`);
+        }
         sysEvs.push({p, pm: em.includes('pm')});
         rh.push({p, st, e}); st += evT(e);
       });
@@ -883,7 +894,7 @@ function render(song, o){
         }
       }
       // rhythm
-      const beamable = r => hasN(r.e) && r.e.d >= 8;
+      const beamable = r => sounding(r.e) && r.e.d >= 8;
       const runs = []; let i = 0;
       while (i < rh.length){
         if (beamable(rh[i])){
@@ -896,7 +907,7 @@ function render(song, o){
       runs.forEach(([a, bb]) => { if (bb > a) for (let t = a; t <= bb; t++) inRun.add(t); });
       rh.forEach((r, ii) => {
         const e = r.e, xx = r.p.cx;
-        if (!hasN(e)){ P.push(restSVG(e, xx, (rT + rB) / 2, fs)); return; }
+        if (!sounding(e)){ P.push(restSVG(e, xx, (rT + rB) / 2, fs)); return; }
         if (e.d === 2) P.push(`<line x1="${xx}" x2="${xx}" y1="${rT + (rB - rT) * .45}" y2="${rB}" stroke="#222" stroke-width="${sw}"/>`);
         else if (e.d !== 1) P.push(`<line x1="${xx}" x2="${xx}" y1="${rT}" y2="${rB}" stroke="#222" stroke-width="${sw}"/>`);
         if (e.d >= 8 && !inRun.has(ii)){
@@ -1060,6 +1071,19 @@ class Engine {
     const ctx = this.ctx, mk = nt.mk || [], em = nt.em || [];
     const dur = Math.max(.04, em.includes('stac') ? nt.dur * .45 : nt.dur);
     const end = when + dur;
+    if (nt.scr){
+      const src = ctx.createBufferSource(); src.buffer = this.noiseLong();
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
+      const dd = Math.max(.12, dur), e2 = when + dd;
+      bp.frequency.setValueAtTime(2800, when); bp.frequency.exponentialRampToValueAtTime(350, e2);
+      const g = ctx.createGain(), base = em.includes('acc') ? .75 : .55;
+      g.gain.setValueAtTime(.0001, when); g.gain.exponentialRampToValueAtTime(base, when + .02); g.gain.setValueAtTime(base, e2 - .04); g.gain.exponentialRampToValueAtTime(.0001, e2);
+      const am = ctx.createGain(); am.gain.value = .55;
+      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.type = 'sawtooth'; lfo.frequency.setValueAtTime(55, when); lfo.frequency.linearRampToValueAtTime(25, e2); lg.gain.value = .45;
+      lfo.connect(lg); lg.connect(am.gain);
+      src.connect(bp); bp.connect(am); am.connect(g); g.connect(bus);
+      src.start(when, Math.random() * .3); src.stop(e2 + .05); lfo.start(when); lfo.stop(e2 + .05); return;
+    }
     if (mk.includes('x')){
       const src = ctx.createBufferSource(); src.buffer = this.noise;
       const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1600 + (6 - (nt.s || 0)) * 150; bp.Q.value = 1.2;
@@ -1181,6 +1205,7 @@ function buildTimeline(song, o){
         lastOn[s] = nt;
         it.notes.push(nt);
       }
+      if (em.includes('scr')) it.notes.push({s: -1, scr: true, t: it.t, dur: it.dur, mk: [], em});
       items.push(it); t += et;
     });
     const len = o.mlen ? o.mlen(mi, t, cap) : Math.max(t, cap);
@@ -1594,7 +1619,9 @@ function toggleNoteMark(k){
   snap(); nd.m = toggleIn(nd.m || [], k); if (!nd.m.length) delete nd.m; changed();
 }
 function toggleEvMark(k){
-  const e = curE(); if (!e) return toast('音のある場所で使えます');
+  let e = curE();
+  if (!e && k === 'scr'){ snap(); e = {d: lastDur, dot:false, n:{}, m:['scr']}; curM().events.push(e); changed(); toast('ピックスクラッチを入れました。確定キーで長さを決めてください'); return; }
+  if (!e) return toast('音のある場所で使えます');
   snap(); e.m = toggleIn(e.m || [], k); if (!e.m.length) delete e.m; changed();
 }
 /* render + status */
@@ -1617,7 +1644,7 @@ function ensureVisible(el){
 const fmt = x => Math.round(x * 100) / 100;
 function updStatus(){
   const m = curM(), unit = 192 / m.ts[1], e = curE();
-  const dn = e ? (DUR_NAME[e.d] + (e.dot ? '（付点）' : e.t ? '（3連）' : '') + (hasN(e) ? '' : ' 休符')) : '未入力';
+  const dn = e ? (DUR_NAME[e.d] + (e.dot ? '（付点）' : e.t ? '（3連）' : '') + (hasN(e) ? '' : isScr(e) ? ' ピックスクラッチ' : ' 休符')) : '未入力';
   const fill = sumT(m) / unit;
   $('#status').innerHTML = `${twinOn(doc) ? `<span class="chip on">${part ? 'Gt.2' : 'Gt.1'} を編集中</span>` : ''}<span>弦 <b>${cur.s + 1}</b>（開放 ${esc(nn(song.tuning[cur.s], song.flat))}）</span>
   <span>小節 <b>${cur.mi + 1}</b> ・ ${m.ts[0]}/${m.ts[1]} ・ 埋まり <b style="color:${fill > m.ts[0] ? '#c0392b' : '#111'}">${fmt(fill)}</b> / ${m.ts[0]}</span>
@@ -1706,7 +1733,7 @@ $('#systems').addEventListener('contextmenu', ev => {
   if (e){
     html += EV_MARKS.map(m => `<button data-em="${m.k}" class="${(e.m || []).includes(m.k) ? 'on' : ''}"><span class="ck"></span>${m.label}${m.key ? `<kbd>${m.key}</kbd>` : ''}</button>`).join('');
     if (nd) html += '<hr><button data-act="del"><span class="ck" style="border-color:transparent"></span>この数字を消す<kbd>Del</kbd></button>';
-  } else html += '<div class="mi">ここはまだ空です。数字を入力してください。</div>';
+  } else html += '<div class="mi">ここはまだ空です。数字を入力してください。</div><button data-em="scr"><span class="ck"></span>ピックスクラッチ（P.S.）<kbd>⇧S</kbd></button>';
   menu.innerHTML = html; menu.hidden = false;
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
   menu.style.left = Math.min(ev.clientX, innerWidth - mw - 8) + 'px';
@@ -1773,6 +1800,7 @@ document.addEventListener('keydown', ev => {
   else if (k === '?' || k === 'F1') openModal('#mHelp');
   else if (k.toLowerCase() === 'c' && !ev.shiftKey) openChord();
   else if (k === 'T' && ev.shiftKey) toggleNoteMark('tap');
+  else if (k === 'S' && ev.shiftKey) toggleEvMark('scr');
   else if (LETTER[k.toLowerCase()] && !ev.shiftKey){ const [t, mk] = LETTER[k.toLowerCase()]; t === 'n' ? toggleNoteMark(mk) : toggleEvMark(mk); }
   else return;
   ev.preventDefault();
