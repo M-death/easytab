@@ -370,6 +370,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>H P S</kbd><span>ハンマリング / プリング / スライド</span>
     <kbd>B V</kbd><span>チョーキング / ビブラート</span>
     <kbd>T L</kbd><span>タイ / スラー</span>
+    <kbd>Shift + T</kbd><span>タッピング（数字の上に T）</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
     <h3>ツインギター</h3>
@@ -405,7 +406,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -444,6 +445,7 @@ const NOTE_MARKS = [
   {k:'slur', label:'スラー', key:'L'},
   {k:'x', label:'ブラッシング（×）', key:'X'},
   {k:'gh', label:'ゴーストノート（ ）', key:'G'},
+  {k:'tap', label:'タッピング（T）', key:'⇧T'},
   {k:'harm', label:'ハーモニクス〈 〉', key:'N'},
 ];
 const EV_MARKS = [
@@ -847,6 +849,7 @@ function render(song, o){
               P.push(`<path d="M${rx - fs * .17} ${ry - fs * .32} L${rx} ${ry} L${rx + fs * .17} ${ry - fs * .32} Z" fill="#333"/>`);
             }
           }
+          if (mk.includes('tap')) P.push(`<text x="${p.cx}" y="${y - fs * .78}" text-anchor="middle" font-family="${FN_}" font-weight="800" font-size="${fs * .58}" fill="#333" stroke="${PAPER}" stroke-width="${fs * .22}" paint-order="stroke">T</text>`);
           if (mk.includes('v')){
             const vx0 = p.cx - fs * .45, vx1 = p.cx + Math.max(fs * .7, p.w * .45), step = fs * .2;
             let d = `M${vx0} ${r2}`, up = true;
@@ -1769,6 +1772,7 @@ document.addEventListener('keydown', ev => {
   else if (k === 'Tab' && twinOn(doc)) setPart(part ? 0 : 1);
   else if (k === '?' || k === 'F1') openModal('#mHelp');
   else if (k.toLowerCase() === 'c' && !ev.shiftKey) openChord();
+  else if (k === 'T' && ev.shiftKey) toggleNoteMark('tap');
   else if (LETTER[k.toLowerCase()] && !ev.shiftKey){ const [t, mk] = LETTER[k.toLowerCase()]; t === 'n' ? toggleNoteMark(mk) : toggleEvMark(mk); }
   else return;
   ev.preventDefault();
