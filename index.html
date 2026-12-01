@@ -184,6 +184,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <div class="grp">
       <button id="bPlay" class="primary" title="Shift+Space">▶ 再生</button>
       <button id="bTop">⏮ 最初から</button>
+      <button id="bPrac" title="選んだ区間を繰り返して練習">区間練習</button>
       <button id="bAcc" title="ベース・ドラムの自動伴奏">伴奏：オフ</button>
       <span class="lbl">テンポ</span><input id="tempo" type="number" min="20" max="400">
       <span class="lbl">速度</span><input id="speed" type="range" min="25" max="150" step="5" value="100"><span id="speedV">100%</span>
@@ -346,6 +347,28 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div class="btns"><button data-close>キャンセル</button><button id="pdfGo" class="primary">PDFを作成</button></div>
 </div></div>
 
+<div id="mPrac" class="modal" hidden><div class="card" style="width:min(480px,100%)">
+  <h2>区間練習</h2>
+  <label>練習する区間</label>
+  <div style="display:flex;flex-direction:column;gap:6px;font-size:14px">
+    <label style="display:flex;gap:8px;align-items:center;margin:0;color:inherit"><input type="radio" name="prRange" value="sel" id="prSel"><span id="prSelTxt">選択範囲</span></label>
+    <label style="display:flex;gap:8px;align-items:center;margin:0;color:inherit"><input type="radio" name="prRange" value="bar" id="prBar">小節 <input id="prA" type="number" min="1" style="width:70px"> 〜 <input id="prB" type="number" min="1" style="width:70px"></label>
+  </div>
+  <div class="row">
+    <div><label for="prMode">繰り返し方</label><select id="prMode"><option value="auto">自動で繰り返す</option><option value="enter">Enterキーで次の回へ</option></select></div>
+    <div><label for="prGap">繰り返しの間</label><select id="prGap"><option value="0">なし（すぐ繰り返す）</option><option value="1">1拍</option><option value="2">2拍</option><option value="4">4拍</option><option value="8">8拍</option></select></div>
+  </div>
+  <label style="display:flex;gap:8px;align-items:center;color:inherit;margin-top:10px"><input type="checkbox" id="prClick" checked style="width:18px;height:18px">間にカウント（クリック）を鳴らす</label>
+  <label style="display:flex;gap:8px;align-items:center;color:inherit"><input type="checkbox" id="prFirst" checked style="width:18px;height:18px">1回目の前にも間を入れる</label>
+  <div class="row">
+    <div><label for="prStep">回ごとに速度を上げる</label><select id="prStep"><option value="0">上げない</option><option value="5">＋5%ずつ</option><option value="10">＋10%ずつ</option></select></div>
+    <div><label for="prMax">速度の上限</label><select id="prMax"><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option><option value="150">150%</option></select></div>
+  </div>
+  <p style="margin:10px 0 0;font-size:12px;color:#8a7a6e">はじめの速度は、操作盤の「速度」です。練習中は Enter でもう一度（または次の回へ）、Esc で終了します。練習中に譜面を直すと、次の回から反映されます。</p>
+  <div class="btns"><button data-close>キャンセル</button><button id="prGo" class="primary">練習開始</button></div>
+</div></div>
+<div id="pracBadge" hidden style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:70;background:#2b211c;color:#fff;border-radius:12px;padding:10px 16px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center;max-width:94vw"><span id="pracTxt"></span><button id="pracEnd" style="background:#e07a3a;border:0;border-radius:6px;color:#1d0f06;font-weight:700;padding:6px 12px;cursor:pointer;min-height:34px">終了</button></div>
+
 <div id="mEst" class="modal" hidden><div class="card" style="width:min(520px,100%)">
   <h2>この曲のスケール候補</h2>
   <p id="estNote" style="margin:0 0 10px;font-size:13px;color:#5c5047"></p>
@@ -403,6 +426,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>スウィープ挿入</kbd><span>今のコードのアルペジオ（上り→下り、ピッキング記号付き）をカーソル位置に入れる</span>
     <h3>再生・表示</h3>
     <kbd>Shift + Space</kbd><span>カーソルの小節から再生 / 停止</span>
+    <kbd>区間練習</kbd><span>選択範囲（Shift＋←→）か小節の範囲を繰り返す。間の長さ、Enterキーで次の回へ、回ごとに速度アップを選べます。練習中は Enter でもう一度、Esc で終了</span>
     <kbd>伴奏</kbd><span>ベース（ルート音）とドラム（ジャンル別パターン）を再生に重ねる。使わないときは「なし」</span>
     <h3>反復記号</h3>
     <kbd>‖: 開始</kbd><span>カーソルの小節の頭に反復開始を付ける / 外す</span>
@@ -421,7 +445,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -1273,6 +1297,16 @@ class Player {
       const items = A.items.map(it => Object.assign(it, {part: 0})).concat(B.items.map(it => Object.assign(it, {part: 1}))).sort((a, b) => a.t - b.t);
       tl = Object.assign({}, A, {items, total: Math.max(A.total, B.total), hl: items.filter(it => it.part === (o.active || 0))});
     } else tl = buildTimeline(song, o);
+    if (o.range){
+      const src = tl.hl || tl.items, [a, b] = o.range;
+      const ia = src.find(it => it.mi === a[0] && it.ei === a[1]), ib = src.find(it => it.mi === b[0] && it.ei === b[1]);
+      if (ia && ib && ib.t >= ia.t){
+        const t0 = ia.t, t1 = ib.t + ib.dur, inW = x => x.t >= t0 - 1e-6 && x.t < t1 - 1e-6, sh = x => Object.assign({}, x, {t: x.t - t0});
+        const items = tl.items.filter(inW).map(it => Object.assign(sh(it), {notes: it.notes.map(n => Object.assign({}, n, {t: n.t - t0, dur: Math.min(n.dur, t1 - n.t)}))}));
+        tl = Object.assign({}, tl, {items, clicks: tl.clicks.filter(inW).map(sh), extras: tl.extras.filter(inW).map(sh), total: t1 - t0, firstTs: song.measures[a[0]].ts});
+        if (tl.hl) tl.hl = items.filter(it => it.part === (o.active || 0));
+      }
+    }
     this.tl = tl; this.o = o;
     const need = new Set(); tl.items.forEach(it => it.notes.forEach(n => need.add(n.midi)));
     need.forEach(m => this.eng.buf(m));
@@ -1282,7 +1316,11 @@ class Player {
     this.cbus = ctx.createGain(); this.cbus.connect(this.eng.master);
     const now = ctx.currentTime + .12;
     let ci = 0;
-    if (o.countIn){
+    if (o.pre && o.pre.beats > 0){
+      const unit = beatLenT(tl.firstTs) * tl.spt;
+      if (o.pre.click) for (let b = 0; b < o.pre.beats; b++) this.eng.click(this.cbus, now + b * unit, b === 0);
+      ci = o.pre.beats * unit;
+    } else if (o.countIn){
       const ts = tl.firstTs, unit = 192 / ts[1] * tl.spt;
       for (let b = 0; b < ts[0]; b++) this.eng.click(this.cbus, now + b * unit, b === 0);
       ci = ts[0] * unit;
@@ -1323,7 +1361,7 @@ class Player {
     const now = this.eng.ctx.currentTime, tl = this.tl, hl = tl.hl || tl.items;
     while (this.bases.length > 1 && this.bases[1] <= now) this.bases.shift();
     const rel = now - this.bases[0];
-    if (!this.o.loop && rel > tl.total + .3){ this.stop(); return; }
+    if (!this.o.loop && rel > tl.total + (this.onEnd ? .02 : .3)){ const cb = this.onEnd; this.stop(); if (cb) cb(); return; }
     let ix = -1;
     if (rel >= 0){ let lo = 0, hi = hl.length - 1; while (lo <= hi){ const md = (lo + hi) >> 1; if (hl[md].t <= rel){ ix = md; lo = md + 1; } else hi = md - 1; } }
     if (ix >= 0 && rel > hl[ix].t + hl[ix].dur + .02) ix = -1;
@@ -1741,11 +1779,74 @@ function edStart(from){
   eng.tone = $('#tone').value;
   player.onPos = (mi, ei) => showPlayhead(mi, ei, true);
   player.onStop = () => { edPlaying = false; $('#bPlay').textContent = '▶ 再生'; };
+  player.onEnd = null;
   o.active = part; o.mute = twinOn(doc) ? doc.gt2.mute : 'none';
   player.start(doc, o); edPlaying = true; $('#bPlay').textContent = '■ 停止';
 }
-function edToggle(){ if (player.playing){ player.stop(); } else edStart(cur.mi); }
-function edRestartIfPlaying(){ if (player.playing && edPlaying) edStart(player.curMi); }
+function edToggle(){ if (prac){ pracStop(); return; } if (player.playing){ player.stop(); } else edStart(cur.mi); }
+function edRestartIfPlaying(){ if (prac) return; if (player.playing && edPlaying) edStart(player.curMi); }
+/* ---- section practice ---- */
+let prac = null;
+const PR_KEY = 'easytab-prac';
+function selRange(){
+  const keys = selKeys(); if (!keys) return null;
+  const arr = [...keys].map(k => k.split(':').map(Number)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  return [arr[0], arr[arr.length - 1]];
+}
+function openPrac(){
+  let st = {}; try { st = JSON.parse(lsGet(PR_KEY) || '{}'); } catch (e) {}
+  const sr = selRange();
+  $('#prSel').disabled = !sr;
+  $('#prSelTxt').textContent = sr ? '選択範囲（' + (sr[0][0] + 1) + '小節目〜' + (sr[1][0] + 1) + '小節目の ' + selKeys().size + '音）' : '選択範囲（Shift＋←→ で選んでから開くと使えます）';
+  (sr ? $('#prSel') : $('#prBar')).checked = true;
+  $('#prA').value = $('#loopA').value || cur.mi + 1; $('#prB').value = $('#loopB').value || cur.mi + 1;
+  if (!$('#loop').checked){ $('#prA').value = cur.mi + 1; $('#prB').value = Math.min(lastFilled(song) + 1, cur.mi + 2); }
+  $('#prMode').value = st.mode || 'auto'; $('#prGap').value = String(st.gap ?? 0); $('#prClick').checked = st.click ?? true; $('#prFirst').checked = st.first ?? true;
+  $('#prStep').value = String(st.step || 0); $('#prMax').value = String(st.max || 100);
+  openModal('#mPrac');
+}
+$('#bPrac').onclick = () => { if (prac) pracStop(); else openPrac(); };
+$('#prGo').onclick = () => {
+  const st = {mode: $('#prMode').value, gap: +$('#prGap').value, click: $('#prClick').checked, first: $('#prFirst').checked, step: +$('#prStep').value, max: +$('#prMax').value};
+  lsSet(PR_KEY, JSON.stringify(st));
+  let range = null, from, to;
+  if ($('#prSel').checked && selRange()){ range = selRange(); from = range[0][0]; to = range[1][0]; }
+  else { const a = Math.max(1, +$('#prA').value || 1), b = Math.max(a, +$('#prB').value || a); from = a - 1; to = Math.min(b - 1, song.measures.length - 1); }
+  closeModal('#mPrac');
+  player.stop();
+  prac = Object.assign(st, {range, from, to, n: 0, waiting: false, speed: +$('#speed').value});
+  pracRun();
+};
+function pracRun(){
+  if (!prac) return;
+  prac.n++; prac.waiting = false;
+  if (prac.n > 1 && prac.step) prac.speed = Math.min(prac.max, prac.speed + prac.step);
+  const seamless = prac.mode === 'auto' && !prac.gap && !prac.step;
+  const o = {from: prac.from, to: prac.to, range: prac.range, speed: prac.speed / 100, metro: $('#metro').checked, countIn: false, loop: seamless,
+    pre: (prac.n > 1 || prac.first) && prac.gap ? {beats: prac.gap, click: prac.click} : null, active: part, mute: twinOn(doc) ? doc.gt2.mute : 'none'};
+  eng.tone = $('#tone').value;
+  player.onPos = (mi, ei) => showPlayhead(mi, ei, true);
+  player.onStop = () => { edPlaying = false; $('#bPlay').textContent = '▶ 再生'; };
+  player.onEnd = () => {
+    if (!prac) return;
+    if (prac.mode === 'enter'){ prac.waiting = true; updPrac(); }
+    else pracRun();
+  };
+  player.start(doc, o); edPlaying = true; $('#bPlay').textContent = '■ 練習終了';
+  updPrac();
+}
+function updPrac(){
+  const b = $('#pracBadge');
+  $('#bPrac').classList.toggle('on', !!prac); $('#bPrac').textContent = prac ? '■ 区間練習を終了' : '区間練習';
+  if (!prac){ b.hidden = true; return; }
+  const where = prac.range ? (prac.range[0][0] + 1) + '〜' + (prac.range[1][0] + 1) + '小節目（選択範囲）' : (prac.from + 1) + '〜' + (prac.to + 1) + '小節目';
+  $('#pracTxt').textContent = prac.waiting
+    ? '区間練習　' + prac.n + '回目おわり　［Enter］次の回へ　［Esc］終了'
+    : '区間練習　' + where + '　' + (prac.mode === 'auto' && !prac.gap && !prac.step ? 'くり返し中' : prac.n + '回目') + '　速度 ' + prac.speed + '%　［Enter］' + (prac.mode === 'enter' ? 'もう一度' : '最初から') + '　［Esc］終了';
+  b.hidden = false;
+}
+function pracStop(){ prac = null; player.onEnd = null; player.stop(); updPrac(); }
+$('#pracEnd').onclick = pracStop;
 /* hit test */
 function hitTest(ev, L){
   const svg = ev.target.closest && ev.target.closest('svg.sys'); if (!svg) return null;
@@ -1805,6 +1906,10 @@ document.addEventListener('keydown', ev => {
     return;
   }
   const k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
+  if (prac && !ctrl){
+    if (k === 'Enter'){ ev.preventDefault(); pracRun(); return; }
+    if (k === 'Escape'){ ev.preventDefault(); pracStop(); return; }
+  }
   if (ctrl){
     switch (k.toLowerCase()){
       case 'z': undo(); break;
