@@ -1,0 +1,29 @@
+{
+  "name": "EasyMelody メロディメーカー",
+  "short_name": "EasyMelody",
+  "description": "キーボードで五線譜にメロディを打ち込む。スケール表示・コード判定・MIDI書き出し。",
+  "lang": "ja",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f2d2a",
+  "theme_color": "#1f2d2a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
