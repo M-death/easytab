@@ -250,7 +250,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <b>3D表示</b>
       <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option></select>
       <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
-      <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます（手は仮のモデル）</span>
+      <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます</span>
       <button id="h3Close" aria-label="閉じる">×</button>
     </div>
     <div id="h3dBox"></div>
@@ -485,7 +485,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2674,7 +2674,7 @@ $('#swIns').onclick = () => {
 $('#comp').hidden = !compOn; $('#bComp').classList.toggle('on', compOn);
 
 /* =========================================================
-   3D hand view (practice): simple placeholder hands, swap to .glb later
+   3D hand view (practice): hand model models/hand_R.glb (left = mirrored), sticks as fallback
    Coordinates (meters): neck along +x (nut x=0, bridge x=SCALE),
    fretboard face y=0 (facing +y), 1st string at z=-w/2, thickest string at +z.
    ========================================================= */
@@ -2809,6 +2809,7 @@ const H3D = (() => {
   /* ---- placeholder left hand: palm + 4 fingers (2-bone IK) + thumb ---- */
   const FL = {1: [.044, .040], 2: [.048, .044], 3: [.046, .042], 4: [.036, .032], 5: [.040, .034]};
   function buildHands(){
+    const n0 = st.sc.children.length;
     const H = {f: {}, palm: new T.Mesh(new T.BoxGeometry(1, 1, 1), st.mat.skin2), arm: cyl(st.mat.skin2)};
     st.sc.add(H.palm);
     for (let f = 1; f <= 5; f++){
@@ -2821,6 +2822,96 @@ const H3D = (() => {
     st.sc.add(R.fist);
     const pg = new T.ConeGeometry(.009, .014, 3); R.pick = new T.Mesh(pg, st.mat.pick); st.sc.add(R.pick);
     st.rh = R;
+    const keep = new Set([...Object.values(H.f).map(F => F.tip), R.pick]);
+    st.sticks = st.sc.children.slice(n0).filter(o => !keep.has(o));
+  }
+  /* ---- real hand model (.glb right hand; the left hand is the same model mirrored) ---- */
+  const HAND_URL = 'models/hand_R.glb', LOADER_URL = 'vendor/GLTFLoader.js';
+  const FN = {1: 'index', 2: 'middle', 3: 'ring', 4: 'pinky', 5: 'thumb'};
+  const TIPLEN = {index: .0221, middle: .0261, ring: .0245, pinky: .0163, thumb: .0323};
+  const LIMF = [{x: [-.4, 1.6], z: [-.35, .35]}, {x: [0, 1.9]}, {x: [0, 1.5]}];
+  const LIMT = [{x: [-.8, 1.3], z: [-1.1, 1.1]}, {x: [-.3, 1.2]}, {x: [-.2, 1.4]}];
+  function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error(src)); document.head.appendChild(s); }); }
+  async function loadModel(){
+    if (!T.GLTFLoader) await loadScript(LOADER_URL);
+    const r = await fetch(HAND_URL); if (!r.ok) throw new Error(HAND_URL);
+    const buf = await r.arrayBuffer();
+    const parse = () => new Promise((res, rej) => new T.GLTFLoader().parse(buf.slice(0), '', res, rej));
+    const gl = await parse(), gr = await parse();
+    QL = basisQ(new T.Vector3(1, 0, 0), new T.Vector3(0, .3, 1).normalize(), new T.Vector3(0, -1, .3).normalize());
+    QR = basisQ(new T.Vector3(-1, 0, 0), new T.Vector3(0, .2, -1).normalize(), new T.Vector3(0, -1, -.2).normalize());
+    st.model = {L: rigOf(gl.scene, true), R: rigOf(gr.scene, false)};
+    for (const o of st.sticks) o.visible = false;
+  }
+  function rigOf(scene, mirror){
+    const g = new T.Group(), inner = new T.Group(); inner.add(scene); if (mirror) inner.scale.x = -1; g.add(inner); st.sc.add(g);
+    const B = {};
+    scene.traverse(o => { if (o.isBone) B[o.name.replace(/[^A-Za-z0-9]/g, '')] = o; if (o.isMesh) o.frustumCulled = false; });
+    const bn = nm => B[nm.replace(/[^A-Za-z0-9]/g, '')];
+    const ch = {};
+    for (const k of Object.values(FN)){
+      const L = k === 'thumb' ? LIMT : LIMF;
+      ch[k] = ['01', '02', '03'].map((i, j) => { const b = bn(k + '.' + i + '.R'); return {b, rest: b.quaternion.clone(), x: 0, z: 0, lim: L[j]}; });
+    }
+    g.updateMatrixWorld(true);
+    const mK = new T.Vector3(); for (const f of [1, 2, 3, 4]) mK.add(ch[FN[f]][0].b.getWorldPosition(new T.Vector3())); mK.multiplyScalar(.25);
+    return {g, ch, mK, sign: mirror ? -1 : 1};
+  }
+  function setPose(J){
+    const qx = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), J.x), qz = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), J.z);
+    J.b.quaternion.copy(J.rest).multiply(qx).multiply(qz);
+  }
+  const tipOf = (rig, k) => { const C = rig.ch[k]; return C[C.length - 1].b.localToWorld(new T.Vector3(0, TIPLEN[k], 0)); };
+  function solve(rig, k, target, iters){
+    const C = rig.ch[k];
+    for (let it = 0; it < iters; it++){
+      for (let j = C.length - 1; j >= 0; j--){
+        const J = C[j];
+        for (const ax of (J.lim.z ? ['x', 'z'] : ['x'])){
+          const jp = J.b.getWorldPosition(new T.Vector3()), ep = tipOf(rig, k);
+          const axis = new T.Vector3(ax === 'x' ? 1 : 0, 0, ax === 'z' ? 1 : 0).transformDirection(J.b.matrixWorld);
+          const a = ep.sub(jp), b = target.clone().sub(jp);
+          a.addScaledVector(axis, -a.dot(axis)); b.addScaledVector(axis, -b.dot(axis));
+          if (a.lengthSq() < 1e-10 || b.lengthSq() < 1e-10) continue;
+          const ang = Math.atan2(axis.dot(new T.Vector3().crossVectors(a, b)), a.dot(b)) * rig.sign;
+          const lim = J.lim[ax]; J[ax] = Math.max(lim[0], Math.min(lim[1], J[ax] + ang));
+          setPose(J); J.b.updateMatrixWorld(true);
+        }
+      }
+    }
+  }
+  function curl(rig, k, a, b, c, z){ const C = rig.ch[k]; [a, b, c].forEach((v, i) => { C[i].x = v; C[i].z = i ? 0 : (z || 0); setPose(C[i]); }); C[0].b.updateMatrixWorld(true); }
+  const basisQ = (x, y, z) => new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
+  let QL = null, QR = null;
+  function drawModel(H, n, xC, zEdge, tipWant, R, tapNow, dt, snap){
+    const M = st.model, L = M.L;
+    // left hand: knuckles just beyond the 1st-string edge, palm toward the neck, thumb behind
+    L.g.quaternion.copy(QL);
+    const K = new T.Vector3(xC + .004, .012, -(zEdge + .016));
+    L.g.position.copy(K).sub(M.L.mK.clone().applyQuaternion(QL));
+    L.g.updateMatrixWorld(true);
+    for (let f = 1; f <= 5; f++){ solve(L, FN[f], tipWant[f], 6); H.f[f].tip.position.copy(tipOf(L, FN[f])); }
+    // right hand: hold the pick between thumb and index, or tap with i / m / a
+    const RR = M.R; RR.g.quaternion.copy(QR); RR.g.updateMatrixWorld(true);
+    const tapK = tapNow ? ({6: 'index', 7: 'middle', 8: 'ring'})[tapNow.fg] || 'middle' : null;
+    for (const k of ['index', 'middle', 'ring', 'pinky']) if (k !== tapK) curl(RR, k, .95, 1.25, .75, 0);
+    curl(RR, 'thumb', .35, .35, .25, .45);
+    let want;
+    if (tapK){
+      const mcpL = RR.g.worldToLocal(RR.ch[tapK][0].b.getWorldPosition(new T.Vector3()));
+      want = R.pos.clone().add(new T.Vector3(0, .05, .05)).sub(mcpL.applyQuaternion(QR));
+    } else {
+      const tipL = RR.g.worldToLocal(tipOf(RR, 'thumb'));
+      want = R.pos.clone().add(new T.Vector3(0, .011, .004)).sub(tipL.applyQuaternion(QR));
+    }
+    RR.gp = !RR.gp || snap ? want : RR.gp.lerp(want, 1 - Math.exp(-dt * (tapK || RR.wasTap ? 22 : 60)));
+    RR.wasTap = !!tapK;
+    RR.g.position.copy(RR.gp); RR.g.updateMatrixWorld(true);
+    if (tapK) solve(RR, tapK, R.pos, 8);
+    R.pick.visible = true;
+    if (tapK){ const tl = tipOf(RR, 'thumb'); R.pick.position.copy(tl).add(new T.Vector3(0, -.004, 0)); }
+    else R.pick.position.copy(R.pos).add(new T.Vector3(0, .004, 0));
+    R.pick.rotation.set(0, 0, Math.PI);
   }
   function solve2(K, Tg, a, b, pole){
     const d = new T.Vector3().subVectors(Tg, K); let L = d.length();
@@ -2876,27 +2967,10 @@ const H3D = (() => {
     for (let f = 1; f <= 5; f++){
       const F = H.f[f]; let want;
       if (tgt[f]) want = tgt[f].p;
-      else if (f === 5) want = new T.Vector3(xC - .004, -.024, .004);
-      else { const x = slotX(f); want = new T.Vector3(x, .016, strZ(n, Math.min(n - 1, Math.round(n * .45) + (f > 2 ? 1 : 0)), x)); }
+      else if (f === 5) want = new T.Vector3(xC - .008, -.027, .002);
+      else { const x = slotX(f); want = new T.Vector3(x, .014, strZ(n, Math.min(n - 1, Math.round(n * .4) + (f > 2 ? 1 : 0)), x)); }
       const k = tgt[f] && tgt[f].on ? (snapAll ? 1 : 1 - Math.exp(-dt * 40)) : kf;
       F.pos = !F.pos || snapAll || k === 1 ? want.clone() : F.pos.lerp(want, k);
-    }
-    // palm / knuckles (from the thick-string side, wrapping the neck)
-    const kz = zEdge + .013, ky = .018;
-    H.palm.position.set(xC - .004, -.012, kz + .018); H.palm.scale.set(.078, .045, .026); H.palm.rotation.set(-.5, 0, 0);
-    placeSeg(H.arm, new T.Vector3(xC - .01, -.03, kz + .03), new T.Vector3(xC - .16, -.14, kz + .2), .022);
-    const pole = new T.Vector3(0, 1, .6).normalize();
-    for (let f = 1; f <= 5; f++){
-      const F = H.f[f], [a, b] = FL[f];
-      const K = f === 5 ? new T.Vector3(xC - .03, -.018, kz + .006) : new T.Vector3(slotX(f) - .006, ky, kz);
-      const pl = f === 5 ? new T.Vector3(0, -1, .3).normalize() : pole;
-      const {M, Tp} = solve2(K, F.pos, a, b, pl);
-      placeSeg(F.a, K, M, f === 5 ? .007 : .0058); placeSeg(F.b, M, Tp, f === 5 ? .0062 : .005);
-      F.k.position.copy(K); F.j.position.copy(M); F.tip.position.copy(Tp);
-      const pressed = tgt[f] && tgt[f].on && F.pos.distanceTo(tgt[f].p) < .006;
-      F.tip.material.emissive && F.tip.material.emissive.setHex(pressed ? FCOL[f] : 0x000000);
-      F.tip.material.emissiveIntensity = pressed ? .6 : 0;
-      F.tip.scale.setScalar(pressed ? .0072 : .0062);
     }
     // right hand: pick strokes or tapping
     const R = st.rh, xp = SCALE - .135;
@@ -2918,17 +2992,14 @@ const H3D = (() => {
     const kr = snapAll || !S.playing ? 1 : (tapNow || R.tap ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 60));
     R.pos = !R.pos || kr === 1 ? want.clone() : R.pos.lerp(want, kr);
     R.tap = tapNow ? 1 : 0;
-    const ex = R.pos.x, onTap = !!tapNow || R.pos.x < SCALE - .2;
-    if (onTap){
-      R.fist.position.set(ex + .03, .045, R.pos.z - .045); R.fist.rotation.set(.4, 0, 0);
-      placeSeg(R.tapA, new T.Vector3(ex + .02, .03, R.pos.z - .03), R.pos, .0062); R.tapA.visible = R.tapTip.visible = true; R.tapTip.position.copy(R.pos);
-      R.pick.position.set(ex + .045, .03, R.pos.z - .05);
-    } else {
-      R.tapA.visible = R.tapTip.visible = false;
-      R.pick.position.copy(R.pos).add(new T.Vector3(0, .004, 0)); R.pick.rotation.set(0, 0, Math.PI);
-      R.fist.position.set(R.pos.x + .012, R.pos.y + .03, R.pos.z - .022); R.fist.rotation.set(-.2, 0, 0);
+    const tipWant = {}; for (let f = 1; f <= 5; f++) tipWant[f] = H.f[f].pos;
+    if (st.model) drawModel(H, n, xC, zEdge, tipWant, R, tapNow, dt, snapAll || !S.playing);
+    else { drawSticks(H, n, xC, zEdge, slotX, tgt); drawStickRight(R, tapNow); }
+    for (let f = 1; f <= 5; f++){
+      const F = H.f[f], pressed = tgt[f] && tgt[f].on && F.pos.distanceTo(tgt[f].p) < .006;
+      F.tip.material.emissive.setHex(pressed ? FCOL[f] : 0x000000); F.tip.material.emissiveIntensity = pressed ? .6 : 0;
+      F.tip.scale.setScalar(st.model ? (pressed ? .0052 : .0042) : (pressed ? .0072 : .0062));
     }
-    placeSeg(R.arm, R.fist.position.clone().add(new T.Vector3(.02, .01, -.02)), R.fist.position.clone().add(new T.Vector3(.2, .12, -.12)), .024);
     // sounding-note markers
     markers(n, sounding ? curP : null, goingNext ? null : nextP);
     // camera follows the hand
@@ -2937,6 +3008,34 @@ const H3D = (() => {
     placeCam();
     st.firstStatic = false;
     st.r.render(st.sc, st.cam);
+  }
+  function drawSticks(H, n, xC, zEdge, slotX, tgt){
+    // knuckles just beyond the 1st-string edge (fingers come from the floor side), thumb behind the neck
+    const kz = -(zEdge + .013), ky = .018;
+    H.palm.position.set(xC - .004, -.012, kz - .018); H.palm.scale.set(.078, .045, .026); H.palm.rotation.set(.5, 0, 0);
+    placeSeg(H.arm, new T.Vector3(xC - .01, -.03, kz - .03), new T.Vector3(xC - .16, -.14, kz - .2), .022);
+    const pole = new T.Vector3(0, 1, -.6).normalize();
+    for (let f = 1; f <= 5; f++){
+      const F = H.f[f], [a, b] = FL[f];
+      const K = f === 5 ? new T.Vector3(xC - .03, -.03, kz + .004) : new T.Vector3(slotX(f) - .006, ky, kz);
+      const pl = f === 5 ? new T.Vector3(0, -1, -.3).normalize() : pole;
+      const {M, Tp} = solve2(K, F.pos, a, b, pl);
+      placeSeg(F.a, K, M, f === 5 ? .007 : .0058); placeSeg(F.b, M, Tp, f === 5 ? .0062 : .005);
+      F.k.position.copy(K); F.j.position.copy(M); F.tip.position.copy(Tp);
+    }
+  }
+  function drawStickRight(R, tapNow){
+    const ex = R.pos.x, onTap = !!tapNow || R.pos.x < SCALE - .2;
+    if (onTap){
+      R.fist.position.set(ex + .03, .045, R.pos.z + .045); R.fist.rotation.set(-.4, 0, 0);
+      placeSeg(R.tapA, new T.Vector3(ex + .02, .03, R.pos.z + .03), R.pos, .0062); R.tapA.visible = R.tapTip.visible = true; R.tapTip.position.copy(R.pos);
+      R.pick.position.set(ex + .045, .03, R.pos.z + .05);
+    } else {
+      R.tapA.visible = R.tapTip.visible = false;
+      R.pick.position.copy(R.pos).add(new T.Vector3(0, .004, 0)); R.pick.rotation.set(0, 0, Math.PI);
+      R.fist.position.set(R.pos.x + .012, R.pos.y + .03, R.pos.z + .022); R.fist.rotation.set(.2, 0, 0);
+    }
+    placeSeg(R.arm, R.fist.position.clone().add(new T.Vector3(.02, .01, .02)), R.fist.position.clone().add(new T.Vector3(.2, .12, .12)), .024);
   }
   function markers(n, P, N){
     const want = [];
@@ -2970,7 +3069,7 @@ const H3D = (() => {
   return {
     async open(box){
       await load();
-      if (!st){ build(box); buildHands(); new ResizeObserver(resize).observe(box); }
+      if (!st){ build(box); buildHands(); new ResizeObserver(resize).observe(box); loadModel().catch(e => console.warn('hand model:', e)); }
       st.on = true; st.firstStatic = true; st.plan = null; resize(); cancelAnimationFrame(st.raf); st.last = 0; frame();
     },
     close(){ if (st){ st.on = false; cancelAnimationFrame(st.raf); } },
