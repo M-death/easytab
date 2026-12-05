@@ -422,7 +422,8 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>Shift + S</kbd><span>ピックスクラッチ（列全体に付く。フレット番号は不要。空の位置でも入れられます）</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
-    <kbd>D U</kbd><span>ダウン ⊓ / アップ V のピッキング記号（列全体）。手で付けた記号が自動の記号より優先され、オルタネイトはそこから数え直します</span>
+    <kbd>D U</kbd><span>ダウン ⊓ / アップ V のピッキング記号（列全体）。もう一度押すと外れます</span>
+    <kbd>自動の記号を直す</kbd><span>自動の向きが逆のときは、フレーズの頭の音で D か U を押すだけ。その先の音も自動で付け直されます（次の1拍以上の休み・のばした音まで）。途中から向きを変えたいときも、変えたい音で同じように押します</span>
     <h3>指番号・ピッキング</h3>
     <kbd>F</kbd><span>指番号の入力モード。左手 1〜4＝人差し指〜小指、5＝親指（T）。右手（タッピングなど）6＝i 人差し指、7＝m 中指、8＝a 薬指（茶色の斜体で表示）。0＝消す。押すと次の数字へ進みます（和音は上の弦から順に）。Enter で飛ばす、F か Esc で終了。右クリックでも付けられます</span>
     <kbd>指番号</kbd><span>フレット番号の右下に青い数字で表示。チェックを外すと隠せます（PDFも同じ）</span>
@@ -699,22 +700,28 @@ function autoPick(song){
     });
     return res;
   }
-  // beat
+  // beat: 拍の格子で決める。手で付けた記号が格子と逆なら、そこから先も裏返して追従（休み・のばした音で元に戻る）
   const {idx} = seqOf(song);
+  let flip = false, prev = 'up', rest = 0;
   song.measures.forEach((m, mi) => {
     const bl = beatLenT(m.ts), st = []; let t = 0;
     m.events.forEach(e => { st.push(t); t += evT(e); });
-    let prev = 'up';
     m.events.forEach((e, ei) => {
       const k = idx[mi + ':' + ei];
-      if (!hasN(e) || !picked(e, k)) return;
-      const mk = manual(e); if (mk){ prev = mk; return; }
+      if (!hasN(e) || !picked(e, k)){ if (!sounding(e)){ rest += evT(e); if (rest >= bl - 0.01) flip = false; } return; }
+      rest = 0;
       const b = Math.floor(st[ei] / bl + 1e-6), b0 = b * bl;
       let unit = bl;
       m.events.forEach((x, xi) => { if (st[xi] >= b0 - 1e-6 && st[xi] < b0 + bl - 1e-6) unit = Math.min(unit, evT(x)); });
       const q = (st[ei] - b0) / unit, qi = Math.round(q);
-      const dir = unit >= bl - 1e-6 ? 'dn' : Math.abs(q - qi) < 1e-3 ? (qi % 2 ? 'up' : 'dn') : (prev === 'dn' ? 'up' : 'dn');
-      res[mi + ':' + ei] = dir; prev = dir;
+      let grid = unit >= bl - 1e-6 ? 'dn' : Math.abs(q - qi) < 1e-3 ? (qi % 2 ? 'up' : 'dn') : null;
+      const mk = manual(e);
+      if (mk){ if (grid) flip = mk !== grid; prev = mk; }
+      else {
+        const dir = grid ? (flip ? (grid === 'dn' ? 'up' : 'dn') : grid) : (prev === 'dn' ? 'up' : 'dn');
+        res[mi + ':' + ei] = dir; prev = dir;
+      }
+      if (evT(e) >= bl - 0.01) flip = false;
     });
   });
   return res;
@@ -1784,6 +1791,7 @@ function toggleEvMark(k){
   if (!e && k === 'scr'){ snap(); e = {d: lastDur, dot:false, n:{}, m:['scr']}; curM().events.push(e); changed(); toast('ピックスクラッチを入れました。確定キーで長さを決めてください'); return; }
   if (!e) return toast('音のある場所で使えます');
   snap(); e.m = toggleIn(e.m || [], k); if (!e.m.length) delete e.m; changed();
+  if ((k === 'dn' || k === 'up') && (e.m || []).includes(k) && dispOf(doc).pick !== 'off') toast('ここから先の自動の記号も、この向きに合わせて付け直しました');
 }
 /* finger numbers: F で入力モード。1〜4＝人差し指〜小指、5＝親指(T)、6〜8＝右手 i・m・a、0＝消す */
 let fgMode = false;
