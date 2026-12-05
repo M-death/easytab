@@ -424,7 +424,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
     <kbd>D U</kbd><span>ダウン ⊓ / アップ V のピッキング記号（列全体）。手で付けた記号が自動の記号より優先され、オルタネイトはそこから数え直します</span>
     <h3>指番号・ピッキング</h3>
-    <kbd>F</kbd><span>指番号の入力モード。1〜4＝人差し指〜小指、5＝親指（T）、0＝消す。押すと次の数字へ進みます（和音は上の弦から順に）。Enter で飛ばす、F か Esc で終了。右クリックでも付けられます</span>
+    <kbd>F</kbd><span>指番号の入力モード。左手 1〜4＝人差し指〜小指、5＝親指（T）。右手（タッピングなど）6＝i 人差し指、7＝m 中指、8＝a 薬指（茶色の斜体で表示）。0＝消す。押すと次の数字へ進みます（和音は上の弦から順に）。Enter で飛ばす、F か Esc で終了。右クリックでも付けられます</span>
     <kbd>指番号</kbd><span>フレット番号の右下に青い数字で表示。チェックを外すと隠せます（PDFも同じ）</span>
     <kbd>ピッキング自動</kbd><span>記号を付けていない音に薄い色で ⊓V を表示。オルタネイト＝音ごとに交互（1拍以上の休みの後はダウンから）。拍に合わせる＝拍の中の細かさに合わせて表拍ダウン・裏拍アップ（ストローク向き）。ハンマリング・プリング・スライド・タイ・スラーで鳴らす音とタッピングはピッキングしない扱いです</span>
     <h3>ツインギター</h3>
@@ -461,7 +461,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -599,7 +599,7 @@ function normEv(e){
     if (!(ks >= 0 && ks < 7) || !nd || !Number.isFinite(+nd.f)) continue;
     ev.n[String(ks)] = {f: Math.max(0, Math.min(36, Math.round(+nd.f)))};
     if (Array.isArray(nd.m) && nd.m.length) ev.n[String(ks)].m = nd.m.filter(x => typeof x === 'string').slice(0, 8);
-    if (nd.fg >= 1 && nd.fg <= 5) ev.n[String(ks)].fg = nd.fg | 0;
+    if (nd.fg >= 1 && nd.fg <= 8) ev.n[String(ks)].fg = nd.fg | 0;
   }
   if (e && Array.isArray(e.m) && e.m.length) ev.m = e.m.filter(x => typeof x === 'string').slice(0, 8);
   return ev;
@@ -667,7 +667,7 @@ function lastFilled(song){
   let l = song.measures.length - 1; while (l > 0 && !has(song.measures[l])) l--; return l;
 }
 /* ---- fingering / picking ---- */
-const FG_TXT = ['', '1', '2', '3', '4', 'T'];
+const FG_TXT = ['', '1', '2', '3', '4', 'T', 'i', 'm', 'a'];   // 1-5 左手（T＝親指）、6-8 右手（タッピングなど：i 人差し指 m 中指 a 薬指）
 const dispOf = song => Object.assign({fg: true, pick: 'alt'}, song.disp || {});
 /* picking directions for events that have no ⊓/V written by hand.
    alt  : strict alternate picking (down after a rest of one beat or longer)
@@ -940,7 +940,7 @@ function render(song, o){
           const f2 = fs * (t.length > 3 ? .8 : .98);
           const outSc = tint && !mk.includes('x') && !tint.has((song.tuning[s] + nd.f) % 12);
           P.push(`<text x="${p.cx}" y="${y}" dy=".36em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${f2}" fill="${outSc ? '#d1452b' : '#111'}" stroke="${PAPER}" stroke-width="${fs * .38}" paint-order="stroke">${esc(t)}</text>`);
-          if (nd.fg && disp.fg) P.push(`<text x="${p.cx + t.length * f2 * .29 + fs * .04}" y="${y + fs * .58}" font-family="${FN_}" font-weight="800" font-size="${fs * .62}" fill="#2a62c9" stroke="${PAPER}" stroke-width="${fs * .2}" paint-order="stroke">${FG_TXT[nd.fg]}</text>`);
+          if (nd.fg && disp.fg) P.push(`<text x="${p.cx + t.length * f2 * .29 + fs * .04}" y="${y + fs * .58}" font-family="${FN_}" font-weight="800" font-size="${fs * .62}"${nd.fg >= 6 ? ' font-style="italic" font-family="Georgia,serif"' : ''} fill="${nd.fg >= 6 ? '#b4541f' : '#2a62c9'}" stroke="${PAPER}" stroke-width="${fs * .2}" paint-order="stroke">${FG_TXT[nd.fg]}</text>`);
           const conn = mk.find(x => ['h','p','tie','slur','sl'].includes(x));
           if (conn){
             let nk = nextOnString(song, seq, k2, sk);
@@ -1785,7 +1785,7 @@ function toggleEvMark(k){
   if (!e) return toast('音のある場所で使えます');
   snap(); e.m = toggleIn(e.m || [], k); if (!e.m.length) delete e.m; changed();
 }
-/* finger numbers: F で入力モード。1〜4＝人差し指〜小指、5＝親指(T)、0＝消す */
+/* finger numbers: F で入力モード。1〜4＝人差し指〜小指、5＝親指(T)、6〜8＝右手 i・m・a、0＝消す */
 let fgMode = false;
 function setFgMode(on){ fgMode = on; resetT(); pendMod = 0; $('#bFg').classList.toggle('on', on); if (on && !(curE() && curE().n[cur.s])) nextFgNote(true); renderEd(true); }
 function nextFgNote(includeCur){
@@ -1833,7 +1833,7 @@ function updStatus(){
   <span>小節 <b>${cur.mi + 1}</b> ・ ${m.ts[0]}/${m.ts[1]} ・ 埋まり <b style="color:${fill > m.ts[0] ? '#c0392b' : '#111'}">${fmt(fill)}</b> / ${m.ts[0]}</span>
   <span>この音：<b>${dn}</b></span>
   <span class="chip ${pendMod === 1 ? 'on' : ''}">付点</span><span class="chip ${pendMod === 2 ? 'on' : ''}">3連</span>
-  ${fgMode ? `<span class="chip on">指番号入力中</span><span>この数字の指：<b>${e && e.n[cur.s] && e.n[cur.s].fg ? FG_TXT[e.n[cur.s].fg] : '—'}</b></span><span class="keys">1〜4 人差し指〜小指　5 親指(T)　0 消す　Enter 飛ばす　F / Esc 終了</span>` : `<span class="keys">/ 全　* 2分　+ 4分　Enter 8分　− 16分　Shift+− 32分　. 付点→3連　Space 前と同じ</span>`}`;
+  ${fgMode ? `<span class="chip on">指番号入力中</span><span>この数字の指：<b>${e && e.n[cur.s] && e.n[cur.s].fg ? FG_TXT[e.n[cur.s].fg] : '—'}</b></span><span class="keys">左手 1〜4 人差し指〜小指　5 親指(T)　右手 6 i　7 m　8 a　0 消す　Enter 飛ばす　F / Esc 終了</span>` : `<span class="keys">/ 全　* 2分　+ 4分　Enter 8分　− 16分　Shift+− 32分　. 付点→3連　Space 前と同じ</span>`}`;
 }
 function syncControls(){
   const a = document.activeElement;
@@ -1976,7 +1976,7 @@ $('#systems').addEventListener('contextmenu', ev => {
   cur = {mi: h.mi, ei: h.ei, s: h.s}; resetT(); clampCur(); renderEd(false);
   const e = curE(), nd = e && e.n[cur.s];
   let html = `<div class="mh">${cur.mi + 1}小節 ・ ${cur.s + 1}弦${nd ? ' ・ ' + nd.f + 'フレット' : ''}</div>`;
-  if (nd){ html += `<div class="fgrow"><span>指番号</span>${[1,2,3,4,5].map(f => `<button data-fg="${f}" class="${nd.fg === f ? 'on' : ''}">${FG_TXT[f]}</button>`).join('')}<button data-fg="0">なし</button></div><hr>`; }
+  if (nd){ html += `<div class="fgrow"><span>指番号</span>${[1,2,3,4,5].map(f => `<button data-fg="${f}" class="${nd.fg === f ? 'on' : ''}">${FG_TXT[f]}</button>`).join('')}<button data-fg="0">なし</button></div><div class="fgrow"><span>右手</span>${[6,7,8].map(f => `<button data-fg="${f}" class="${nd.fg === f ? 'on' : ''}" style="font-style:italic;font-family:Georgia,serif">${FG_TXT[f]}</button>`).join('')}</div><hr>`; }
   if (nd){ html += NOTE_MARKS.map(m => `<button data-nm="${m.k}" class="${(nd.m || []).includes(m.k) ? 'on' : ''}"><span class="ck"></span>${m.label}${m.key ? `<kbd>${m.key}</kbd>` : ''}</button>`).join('') + '<hr>'; }
   if (e){
     html += EV_MARKS.map(m => `<button data-em="${m.k}" class="${(e.m || []).includes(m.k) ? 'on' : ''}"><span class="ck"></span>${m.label}${m.key ? `<kbd>${m.key}</kbd>` : ''}</button>`).join('');
@@ -2032,10 +2032,10 @@ document.addEventListener('keydown', ev => {
   }
   if (ev.altKey) return;
   if (fgMode){
-    if (/^[0-5]$/.test(k)) setFinger(+k);
+    if (/^[0-8]$/.test(k)) setFinger(+k);
     else if (k === 'Enter'){ if (!nextFgNote(false)) toast('最後の音まで来ました'); renderEd(true); }
     else if (k === 'Escape' || k.toLowerCase() === 'f') setFgMode(false);
-    else if (/^[6-9]$/.test(k) || ['/','*','+','-','_','=','.','Decimal',' ','Backspace','Insert'].includes(k)) {}
+    else if (k === '9' || ['/','*','+','-','_','=','.','Decimal',' ','Backspace','Insert'].includes(k)) {}
     else if (k === 'Delete'){ setFinger(0); }
     else if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Home' || k === 'End' || k === 'Tab' || k === '?' || k === 'F1' || LETTER[k.toLowerCase()] || (ev.shiftKey && (k === 'T' || k === 'S'))) fgPass = true;
     if (!fgPass){ ev.preventDefault(); return; }
