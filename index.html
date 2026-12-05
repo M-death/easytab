@@ -485,7 +485,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2695,12 +2695,15 @@ const H3D = (() => {
   }
   /* ---- performance plan: finger / hand position / pick per event (keyed "mi:ei") ---- */
   function makePlan(song){
-    const n = song.strings, {seq} = seqOf(song), plan = {}, legT = new Set();
+    const n = song.strings, {seq} = seqOf(song), plan = {}, legT = new Set(), links = [];
     seq.forEach((p, k) => {
       const e = evAt(song, p);
       for (const sk in e.n){
-        if (!(e.n[sk].m || []).some(x => ['h','p','sl','tie','slur'].includes(x))) continue;
-        const nk = nextOnString(song, seq, k, sk); if (nk != null) legT.add(nk + ':' + sk);
+        const mk = e.n[sk].m || [];
+        if (!mk.some(x => ['h','p','sl','tie','slur'].includes(x))) continue;
+        const nk = nextOnString(song, seq, k, sk); if (nk == null) continue;
+        legT.add(nk + ':' + sk);
+        if (mk.some(x => ['h','p','slur'].includes(x))) links.push([k, nk, +sk]);   // same-string legato: lower fingers stay down
       }
     });
     const ap = autoPick(song);
@@ -2731,6 +2734,8 @@ const H3D = (() => {
       const pk = notes.filter(x => !x.tap && !x.leg).map(x => x.s);
       plan[key] = {notes, anchor: anchor || 1, pick: pk.length ? (man || ap[key] || 'dn') : null, pickS: pk};
     });
+    const noteAt = (k, s) => { const p = seq[k], q = plan[p[0] + ':' + p[1]]; return q && q.notes.find(x => x.s === s); };
+    for (const [a, b, s] of links){ const x = noteAt(a, s), y = noteAt(b, s); if (x && y){ x.nx = y; y.pv = x; } }
     return plan;
   }
   const neckW = n => n === 7 ? .048 : .043;           // width at the nut
@@ -2970,6 +2975,12 @@ const H3D = (() => {
     const tgt = {};
     const press = (p, active) => { if (!p) return; for (const x of p.notes){ if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue; const px = pressX(x.f), y = x.mute ? .009 : .0042; tgt[f] = {p: new T.Vector3(px, f === 5 ? .0042 : y, strZ(n, x.s, px) + (f === 5 ? .002 : 0)), on: active}; } };
     if (sounding) press(curP, true);
+    // hammer-on / pull-off: fingers on lower frets of the same legato run stay pressed (or are placed in advance)
+    if (sounding && curP) for (const x of curP.notes){
+      const hold = y => { const f = y.fg; if (!(f >= 1 && f <= 4) || tgt[f] || y.tap || y.f <= 0) return; const px = pressX(y.f); tgt[f] = {p: new T.Vector3(px, .0042, strZ(n, y.s, px)), on: true}; };
+      for (let y = x.pv, g = 0; y && g < 8; y = y.pv, g++) if (y.f < x.f) hold(y);
+      for (let y = x.nx, g = 0; y && g < 8; y = y.nx, g++) if (y.f < x.f) hold(y);
+    }
     if (goingNext) press(nextP, false);
     for (let f = 1; f <= 5; f++){
       const F = H.f[f]; let want;
@@ -3013,6 +3024,7 @@ const H3D = (() => {
     const fx = st.ov && st.ov.fx != null ? st.ov.fx : Math.max(.05, Math.min(SCALE - .2, xC));
     st.fx = st.fx == null || snapAll ? fx : st.fx + (fx - st.fx) * (1 - Math.exp(-dt * 4));
     placeCam();
+    if (st.ov && st.ov.cam){ const c = st.ov.cam; st.cam.position.set(...c.pos); st.cam.up.set(...(c.up || [0, 0, 1])).normalize(); if (c.fov && st.cam.fov !== c.fov){ st.cam.fov = c.fov; st.cam.updateProjectionMatrix(); } st.cam.lookAt(new T.Vector3(...c.target)); if (st.head){ st.head.visible = st.body.visible = true; } if (st.model){ st.model.R.g.visible = true; st.rh.pick.visible = true; } }
     st.firstStatic = false;
     st.r.render(st.sc, st.cam);
   }
@@ -3093,6 +3105,7 @@ const H3D = (() => {
       if (!st.ov || (o && o.reset)){ st.ov = {items: buildTimeline(song, {from: 0, noAcc: true}).items, dt: 1 / 30}; st.prevRel = -99; }
       if (o && o.fx !== undefined) st.ov.fx = o.fx;
       if (o && o.dt) st.ov.dt = o.dt;
+      st.ov.cam = o && o.cam || null;
       st.ov.rel = t; frame(true);
       return st.r.domElement.toDataURL('image/jpeg', .9);
     },
