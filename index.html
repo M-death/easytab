@@ -2829,7 +2829,7 @@ const H3D = (() => {
   const HAND_URL = 'models/hand_R.glb', LOADER_URL = 'vendor/GLTFLoader.js';
   const FN = {1: 'index', 2: 'middle', 3: 'ring', 4: 'pinky', 5: 'thumb'};
   const TIPLEN = {index: .0221, middle: .0261, ring: .0245, pinky: .0163, thumb: .0323};
-  const LIMF = [{x: [-.4, 1.6], z: [-.35, .35]}, {x: [0, 1.9]}, {x: [0, 1.5]}];
+  const LIMF = [{x: [-.4, 1.6], z: [-.5, .5]}, {x: [0, 1.9]}, {x: [0, 1.5]}];
   const LIMT = [{x: [-.8, 1.3], z: [-1.1, 1.1]}, {x: [-.3, 1.2]}, {x: [-.2, 1.4]}];
   function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error(src)); document.head.appendChild(s); }); }
   async function loadModel(){
@@ -2883,7 +2883,7 @@ const H3D = (() => {
   function curl(rig, k, a, b, c, z){ const C = rig.ch[k]; [a, b, c].forEach((v, i) => { C[i].x = v; C[i].z = i ? 0 : (z || 0); setPose(C[i]); }); C[0].b.updateMatrixWorld(true); }
   const basisQ = (x, y, z) => new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
   let QL = null, QR = null;
-  const TUNE = () => Object.assign({fy: .75, fz: .66, kx: .004, ky: -.005, kz: .035, tx: -.015, ty: -.026, tz: 0}, window.__h3d || {});
+  const TUNE = () => Object.assign({fy: .9, fz: .44, kx: -.004, ky: -.005, kz: .028, tx: -.012, ty: -.008, tz: .004}, window.__h3d || {});
   function leftQ(){ const t = TUNE(), f = new T.Vector3(0, t.fy, t.fz).normalize(); return basisQ(new T.Vector3(1, 0, 0), f, new T.Vector3(0, -f.z, f.y)); }
   function drawModel(H, n, xC, zEdge, tipWant, R, tapNow, dt, snap){
     const M = st.model, L = M.L;
@@ -2893,7 +2893,7 @@ const H3D = (() => {
     const K = new T.Vector3(xC + tu.kx, tu.ky, -(zEdge + tu.kz));
     L.g.position.copy(K).sub(M.L.mK.clone().applyQuaternion(QL));
     L.g.updateMatrixWorld(true);
-    for (let f = 1; f <= 5; f++){ solve(L, FN[f], tipWant[f], 6); H.f[f].tip.position.copy(tipOf(L, FN[f])); }
+    for (let f = 1; f <= 5; f++){ solve(L, FN[f], tipWant[f], 10); H.f[f].tip.position.copy(tipOf(L, FN[f])); }
     // right hand: hold the pick between thumb and index, or tap with i / m / a
     const RR = M.R; RR.g.quaternion.copy(QR); RR.g.updateMatrixWorld(true);
     const tapK = tapNow ? ({6: 'index', 7: 'middle', 8: 'ring'})[tapNow.fg] || 'middle' : null;
@@ -2970,7 +2970,7 @@ const H3D = (() => {
     for (let f = 1; f <= 5; f++){
       const F = H.f[f]; let want;
       if (tgt[f]) want = tgt[f].p;
-      else if (f === 5){ const tu = TUNE(); want = new T.Vector3(xC + tu.tx, tu.ty, tu.tz); }
+      else if (f === 5){ const tu = TUNE(); want = new T.Vector3(xC + tu.tx, tu.ty, edgeZ(n, xC) + tu.tz); }
       else { const x = slotX(f); want = new T.Vector3(x, .014, strZ(n, Math.min(n - 1, Math.round(n * .4) + (f > 2 ? 1 : 0)), x)); }
       const k = tgt[f] && tgt[f].on ? (snapAll ? 1 : 1 - Math.exp(-dt * 40)) : kf;
       F.pos = !F.pos || snapAll || k === 1 ? want.clone() : F.pos.lerp(want, k);
@@ -3083,6 +3083,7 @@ const H3D = (() => {
     dirty(){ if (st) st.plan = null; },
     view(v){ if (st) setView(v); },
     get on(){ return !!(st && st.on); },
+    err(){ if (!st || !st.model) return null; const L = st.model.L, H = st.hand, r = {}; for (let f = 1; f <= 5; f++) r[f] = +(tipOf(L, FN[f]).distanceTo(H.f[f].pos) * 1000).toFixed(1); return r; },
     debug(){ if (!st || !st.model) return null; const L = st.model.L, w = o => o.getWorldPosition(new T.Vector3()).toArray().map(v => +v.toFixed(3)); const r = {g: L.g.position.toArray().map(v => +v.toFixed(3))}; for (const k of ['index','middle','pinky','thumb']) r[k] = [w(L.ch[k][0].b), w(L.ch[k][1].b), tipOf(L, k).toArray().map(v => +v.toFixed(3))]; let wr = null; L.g.traverse(o => { if (o.isBone && /^hand/.test(o.name)) wr = o; }); r.wrist = wr && w(wr); return r; },
     makePlan,
   };
