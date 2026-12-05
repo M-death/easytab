@@ -251,6 +251,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option><option value="side">ネックの断面（握り方）</option></select>
       <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
       <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます</span>
+      <button id="h3Perf" title="Blender（AVER Performer）で演奏動画を作るための、手の動きのログを書き出します">🎬 動きログ</button>
       <button id="h3Close" aria-label="閉じる">×</button>
     </div>
     <div id="h3dBox"></div>
@@ -485,8 +486,8 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.15.0';
-const APP_DATE = '2026-11-29';
+const APP_VERSION = '1.16.0';
+const APP_DATE = '2026-12-05';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
 const SN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
@@ -3036,6 +3037,7 @@ const H3D = (() => {
     R.pos = !R.pos || kr === 1 ? want.clone() : R.pos.lerp(want, kr);
     R.tap = tapNow ? 1 : 0;
     const tipWant = {}; for (let f = 1; f <= 5; f++) tipWant[f] = H.f[f].pos;
+    st.lastT = {tgt, xC, tap: tapNow};
     if (st.model) drawModel(H, n, xC, zEdge, tipWant, R, tapNow, dt, snapAll || !S.playing);
     else { drawSticks(H, n, xC, zEdge, slotX, tgt); drawStickRight(R, tapNow); }
     for (let f = 1; f <= 5; f++){
@@ -3051,7 +3053,7 @@ const H3D = (() => {
     placeCam();
     if (st.ov && st.ov.cam){ const c = st.ov.cam; st.cam.position.set(...c.pos); st.cam.up.set(...(c.up || [0, 0, 1])).normalize(); if (c.fov && st.cam.fov !== c.fov){ st.cam.fov = c.fov; st.cam.updateProjectionMatrix(); } st.cam.lookAt(new T.Vector3(...c.target)); if (st.head){ st.head.visible = st.body.visible = true; } if (st.model){ st.model.R.g.visible = true; st.rh.pick.visible = true; } }
     st.firstStatic = false;
-    st.r.render(st.sc, st.cam);
+    if (!st.noDraw) st.r.render(st.sc, st.cam);
   }
   function drawSticks(H, n, xC, zEdge, slotX, tgt){
     // knuckles just beyond the 1st-string edge (fingers come from the floor side), thumb behind the neck
@@ -3134,12 +3136,37 @@ const H3D = (() => {
       st.ov.rel = t; frame(true);
       return st.r.domElement.toDataURL('image/jpeg', .9);
     },
-    endRender(){ if (st) st.ov = null; },
+    endRender(){ if (st){ st.ov = null; st.noDraw = false; } },
     setCam(o){ if (!st) return; Object.assign(st, o); },
     tl(){ return buildTimeline(song, {from: 0, noAcc: true}).items.map(it => ({t: it.t, dur: it.dur, notes: it.notes.map(n => ({midi: n.midi, s: n.s, f: n.f}))})); },
     err(){ if (!st || !st.model) return null; const L = st.model.L, H = st.hand, r = {}; for (let f = 1; f <= 5; f++) r[f] = +(tipOf(L, FN[f]).distanceTo(H.f[f].pos) * 1000).toFixed(1); return r; },
     debug(){ if (!st || !st.model) return null; const L = st.model.L, w = o => o.getWorldPosition(new T.Vector3()).toArray().map(v => +v.toFixed(3)); const r = {g: L.g.position.toArray().map(v => +v.toFixed(3))}; for (const k of ['index','middle','pinky','thumb']) r[k] = [w(L.ch[k][0].b), w(L.ch[k][1].b), tipOf(L, k).toArray().map(v => +v.toFixed(3))]; let wr = null; L.g.traverse(o => { if (o.isBone && /^hand/.test(o.name)) wr = o; }); r.wrist = wr && w(wr); return r; },
     makePlan,
+    /* motion log for offline rendering in Blender (AVER Performer): fingertip targets, pick position, hand position per frame */
+    async exportPerf(fps, prog){
+      if (!st) throw new Error('3D表示を開いてください');
+      const tlo = buildTimeline(song, {from: 0, noAcc: true}), items = tlo.items;
+      if (!items.length) throw new Error('音符がありません');
+      const end = items.reduce((m, it) => Math.max(m, it.t + it.dur), 0) + 1;
+      const mt = {}; for (const it of items) if (mt[it.mi] == null || it.t < mt[it.mi]) mt[it.mi] = it.t;
+      st.ov = {items, dt: 1 / fps}; st.prevRel = -99; st.noDraw = true;
+      const r3 = v => Math.round(v * 1e5) / 1e5, frames = [], N = Math.ceil(end * fps);
+      for (let i = 0; i < N; i++){
+        st.ov.rel = i / fps; frame(true);
+        const H = st.hand, L = st.lastT || {}, row = [];
+        for (let f = 1; f <= 5; f++){ const p = H.f[f].pos; row.push(r3(p.x), r3(p.y), r3(p.z)); }
+        let on = 0; if (L.tgt) for (let f = 1; f <= 5; f++) if (L.tgt[f] && L.tgt[f].on) on |= 1 << f;
+        const R = st.rh.pos; row.push(on, r3(L.xC || 0), r3(R.x), r3(R.y), r3(R.z), L.tap ? 1 : 0);
+        frames.push(row);
+        if (i % 120 === 0){ if (prog) prog(i / N); await new Promise(res => setTimeout(res, 0)); }
+      }
+      st.ov = null; st.noDraw = false;
+      return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, title: song.info.title || '', tempo: song.info.tempo, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
+        layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap',
+        measures: Object.keys(mt).map(k => ({mi: +k, t: r3(mt[k]), ts: (song.measures[k] && song.measures[k].ts) || [4, 4]})).sort((a, b) => a.t - b.t),
+        notes: items.filter(it => it.notes.length).map(it => ({t: r3(it.t), dur: r3(it.dur), mi: it.mi, n: it.notes.map(n => [n.s, n.f, n.midi])})),
+        frames};
+    },
   };
 })();
 
@@ -3151,6 +3178,19 @@ async function set3d(on){
 }
 $('#b3d').onclick = ev => { ev.target.blur(); set3d($('#h3d').hidden); };
 $('#h3Close').onclick = () => set3d(false);
+$('#h3Perf').onclick = async ev => {
+  ev.target.blur(); if (S_busyPerf) return; S_busyPerf = true;
+  const btn = ev.target, lbl = btn.textContent;
+  try {
+    const fps = 30;
+    let log; try { log = await H3D.exportPerf(fps, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; }); } finally { H3D.endRender && H3D.endRender(); }
+    const name = (song.info.title || 'song').replace(/[\\/:*?"<>|]/g, '_') + '.perf.json';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(log)], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('動きログを書き出しました（' + log.frames.length + 'フレーム）');
+  } catch (e){ toast('書き出せませんでした：' + e.message); }
+  btn.textContent = lbl; S_busyPerf = false;
+};
+let S_busyPerf = false;
 $('#h3View').value = lsGet('easytab-3dview') || 'tab';
 $('#h3View').onchange = ev => { H3D.view(ev.target.value); ev.target.blur(); };
 $('#h3Size').value = lsGet('easytab-3dsize') || '320';
