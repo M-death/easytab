@@ -110,6 +110,15 @@ svg.sys{display:block;max-width:100%;height:auto}
 #pPos{font-size:13px;color:#d9c8bb}
 #pScore{padding:8px}
 #pScore .sheet{padding:14px 10px 24px}
+#h3d{background:#2b211c;border-bottom:1px solid #d6ccc0;display:flex;flex-direction:column}
+#h3d[hidden]{display:none}
+#h3d .h3bar{display:flex;align-items:center;gap:10px;padding:4px 10px;color:#e9dccd;font-size:12px;flex-wrap:wrap}
+#h3d select,#h3d button{border:1px solid #5a4639;background:#3a2c24;color:#f1e6da;border-radius:6px;padding:2px 8px;min-height:28px;cursor:pointer}
+#h3d .h3hint{opacity:.75}
+#h3d .h3hint i{font-style:normal;font-weight:800}
+#h3Close{margin-left:auto}
+#h3dBox{height:320px;position:relative;touch-action:none}
+#h3dBox canvas{display:block;width:100%;height:100%}
 #comp{background:#f6f1ea;border-bottom:1px solid #d6ccc0;padding:6px 12px 4px;color:#3d342d}
 .crow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;margin-bottom:4px}
 .clbl{font-size:12px;color:#7a6a5e}
@@ -190,6 +199,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <label title="フレット番号の右下に指番号（1〜4・T）を出す"><input type="checkbox" id="dFg">指番号</label>
       <select id="dPick" aria-label="ピッキング記号" title="⊓V を手で付けていない音のピッキング記号"><option value="alt">ピッキング自動：オルタネイト</option><option value="beat">ピッキング自動：拍に合わせる</option><option value="off">ピッキング：手で付けた分だけ</option></select>
       <button id="bFg" title="F キー：数字キーで指番号を付けていく">指番号入力（F）</button>
+      <button id="b3d" title="再生に合わせて手の動きを3Dで表示（練習用）">3D表示</button>
     </div>
     <div class="grp">
       <button id="bPlay" class="primary" title="Shift+Space">▶ 再生</button>
@@ -234,6 +244,16 @@ svg.sys{display:block;max-width:100%;height:auto}
       <span class="clbl">指板の表示</span><select id="cLabel" aria-label="指板の表示"><option value="name">音名</option><option value="deg">度数</option><option value="none">なし</option></select>
     </div>
     <div id="fb" title="クリックでその弦・フレットを入力"></div>
+  </div>
+  <div id="h3d" hidden>
+    <div class="h3bar">
+      <b>3D表示</b>
+      <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option></select>
+      <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
+      <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます（手は仮のモデル）</span>
+      <button id="h3Close" aria-label="閉じる">×</button>
+    </div>
+    <div id="h3dBox"></div>
   </div>
   <main id="score" class="score"><div id="sheet" class="sheet"><div id="head" class="head"></div><div id="systems"></div></div><div class="credit">EasyTab タブ譜エディタ ・ 作：エムデス（M-Death） ・ <a href="https://github.com/M-death/easytab">GitHub</a></div></main>
 </div>
@@ -441,6 +461,9 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>曲から推定</kbd><span>曲に入っている音からスケールの候補を出す（一致率つき）</span>
     <kbd>指板の表示</kbd><span>音名／度数（1・♭3・5 など、スケールの主音から数えた位置）を切り替え</span>
     <kbd>スウィープ挿入</kbd><span>今のコードのアルペジオ（上り→下り、ピッキング記号付き）をカーソル位置に入れる</span>
+    <h3>3D表示（練習用）</h3>
+    <kbd>3D表示</kbd><span>指板と手を3Dで表示。停止中はカーソル位置の押さえ方、再生中は演奏に合わせて左手の指とピックが動きます。指先の色は指番号（青1・緑2・橙3・赤4・紫T）。指番号を付けていない音は、手の位置から自動で指を割り振ります</span>
+    <kbd>視点</kbd><span>TAB向き（1弦が上）／弾く人の目線／客席から。ドラッグで回転、ホイールで拡大・縮小</span>
     <h3>再生・表示</h3>
     <kbd>Shift + Space</kbd><span>カーソルの小節から再生 / 停止</span>
     <kbd>区間練習</kbd><span>選択範囲（Shift＋←→）か小節の範囲を繰り返す。間の長さ、Enterキーで次の回へ、回ごとに速度アップを選べます。練習中は Enter でもう一度、Esc で終了</span>
@@ -462,7 +485,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -1819,6 +1842,7 @@ function setDisp(k, v){ snap(); doc.disp = Object.assign(dispOf(doc), {[k]: v});
 function renderEd(scroll){
   const sheet = $('#sheet'), w = Math.max(360, sheet.clientWidth - 40);
   lay = renderDoc(doc, {width: w, zoom, cursor: cur, sel: selKeys(), active: part, scale: compOn ? scalePcs(song.comp) : null});
+  if (typeof H3D !== 'undefined') H3D.dirty();
   $('#head').innerHTML = headHTML(doc);
   $('#systems').innerHTML = lay.html;
   sysEls = [...$('#systems').querySelectorAll('svg.sys')];
@@ -2648,6 +2672,328 @@ $('#swIns').onclick = () => {
   resetT(); changed(); toast(name + ' のスウィープを入れました');
 };
 $('#comp').hidden = !compOn; $('#bComp').classList.toggle('on', compOn);
+
+/* =========================================================
+   3D hand view (practice): simple placeholder hands, swap to .glb later
+   Coordinates (meters): neck along +x (nut x=0, bridge x=SCALE),
+   fretboard face y=0 (facing +y), 1st string at z=-w/2, thickest string at +z.
+   ========================================================= */
+const H3D = (() => {
+  const SCALE = .648, FRETS = 24, THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+  const fretX = n => SCALE * (1 - Math.pow(2, -n / 12));
+  const pressX = f => f <= 0 ? -.012 : fretX(f) - (fretX(f) - fretX(f - 1)) * .28;   // just behind the fret wire
+  const FCOL = {1: 0x2f6fde, 2: 0x2e9b57, 3: 0xe08a1e, 4: 0xd1452b, 5: 0x8a4fd1, 6: 0xb4541f, 7: 0xb4541f, 8: 0xb4541f};
+  let T = null, loading = null, st = null;
+  function load(){
+    if (window.THREE) return Promise.resolve();
+    if (!loading) loading = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = THREE_URL;
+      s.onload = () => res(); s.onerror = () => { loading = null; rej(new Error('3D部品を読み込めませんでした（初回はネット接続が必要です）')); };
+      document.head.appendChild(s);
+    });
+    return loading;
+  }
+  /* ---- performance plan: finger / hand position / pick per event (keyed "mi:ei") ---- */
+  function makePlan(song){
+    const n = song.strings, {seq} = seqOf(song), plan = {}, legT = new Set();
+    seq.forEach((p, k) => {
+      const e = evAt(song, p);
+      for (const sk in e.n){
+        if (!(e.n[sk].m || []).some(x => ['h','p','sl','tie','slur'].includes(x))) continue;
+        const nk = nextOnString(song, seq, k, sk); if (nk != null) legT.add(nk + ':' + sk);
+      }
+    });
+    const ap = autoPick(song);
+    let anchor = 0;
+    seq.forEach((p, k) => {
+      const e = evAt(song, p), key = p[0] + ':' + p[1];
+      const notes = [];
+      for (const sk in e.n){
+        const s = +sk; if (s >= n) continue;
+        const nd = e.n[sk], mk = nd.m || [];
+        notes.push({s, f: nd.f, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk)});
+      }
+      const lh = notes.filter(x => !x.tap && x.f > 0);
+      if (lh.length){
+        if (!anchor){ anchor = Math.max(1, Math.min(...lh.map(x => x.f))); }
+        const fixed = lh.find(x => x.fg >= 1 && x.fg <= 4);
+        if (fixed) anchor = Math.max(1, fixed.f - fixed.fg + 1);
+        else {
+          const lo = Math.min(...lh.map(x => x.f)), hi = Math.max(...lh.map(x => x.f));
+          if (hi - lo > 3) anchor = lo;
+          else if (lo < anchor) anchor = lo;
+          else if (hi > anchor + 3) anchor = hi - 3;
+        }
+        for (const x of lh) if (!(x.fg >= 1 && x.fg <= 5)) x.fg = Math.max(1, Math.min(4, x.f - anchor + 1));
+      }
+      for (const x of notes) if (x.tap && !(x.fg >= 6)) x.fg = 7;
+      const em = e.m || [], man = em.find(x => x === 'dn' || x === 'up');
+      const pk = notes.filter(x => !x.tap && !x.leg).map(x => x.s);
+      plan[key] = {notes, anchor: anchor || 1, pick: pk.length ? (man || ap[key] || 'dn') : null, pickS: pk};
+    });
+    return plan;
+  }
+  const neckW = n => n === 7 ? .048 : .043;           // width at the nut
+  const strZ = (n, s, x) => { const wn = neckW(n) - .007, wb = (n === 7 ? .062 : .052); const w = wn + (wb - wn) * Math.min(1, x / SCALE); return -w / 2 + w * s / (n - 1); };
+  const edgeZ = (n, x) => (neckW(n) + ((n === 7 ? .066 : .056) - neckW(n)) * Math.min(1, x / SCALE)) / 2;
+  /* ---- scene ---- */
+  function build(box){
+    T = window.THREE;
+    const r = new T.WebGLRenderer({antialias: true}); r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    r.setClearColor(0x2b211c); box.appendChild(r.domElement);
+    const sc = new T.Scene(), cam = new T.PerspectiveCamera(34, 1, .005, 5);
+    sc.add(new T.HemisphereLight(0xfff4e6, 0x3a2a20, .85));
+    const dl = new T.DirectionalLight(0xffffff, .75); dl.position.set(.2, .6, .4); sc.add(dl);
+    const g = {sc, cam, r, box, neck: new T.Group(), strings: 0, hand: null, rh: null, marks: [], t: 0, last: 0, ready: true};
+    sc.add(g.neck);
+    g.mat = {
+      skin: new T.MeshStandardMaterial({color: 0xe8b996, roughness: .7}),
+      skin2: new T.MeshStandardMaterial({color: 0xd9a582, roughness: .75}),
+      pick: new T.MeshStandardMaterial({color: 0xe07a3a, roughness: .4}),
+    };
+    g.unitCyl = new T.CylinderGeometry(1, 1, 1, 10); g.unitSph = new T.SphereGeometry(1, 12, 10);
+    st = g;
+    // drag to orbit, wheel to zoom
+    let drag = null;
+    r.domElement.addEventListener('pointerdown', ev => { drag = {x: ev.clientX, y: ev.clientY}; r.domElement.setPointerCapture(ev.pointerId); });
+    r.domElement.addEventListener('pointermove', ev => { if (!drag) return; g.yaw -= (ev.clientX - drag.x) * .008; g.pitch = Math.max(-1.4, Math.min(1.4, g.pitch + (ev.clientY - drag.y) * .008)); drag = {x: ev.clientX, y: ev.clientY}; });
+    r.domElement.addEventListener('pointerup', () => { drag = null; });
+    r.domElement.addEventListener('wheel', ev => { ev.preventDefault(); g.dist = Math.max(.12, Math.min(1.6, g.dist * (ev.deltaY > 0 ? 1.1 : 1 / 1.1))); }, {passive: false});
+    setView(lsGet('easytab-3dview') || 'tab');
+    return g;
+  }
+  function cyl(mat){ const m = new T.Mesh(st.unitCyl, mat); st.sc.add(m); return m; }
+  function sph(mat, rad){ const m = new T.Mesh(st.unitSph, mat); m.scale.setScalar(rad); st.sc.add(m); return m; }
+  const _up = () => new T.Vector3(0, 1, 0);
+  function placeSeg(m, a, b, rad){
+    const d = new T.Vector3().subVectors(b, a), L = d.length();
+    m.position.copy(a).addScaledVector(d, .5); m.scale.set(rad, Math.max(L, 1e-4), rad);
+    if (L > 1e-6) m.quaternion.setFromUnitVectors(_up(), d.normalize());
+  }
+  function buildNeck(n){
+    const G = st.neck; while (G.children.length) G.remove(G.children[0]);
+    const xEnd = fretX(FRETS) + .012;
+    // fretboard (tapered)
+    const shape = new T.Shape(); shape.moveTo(-.004, -edgeZ(n, 0)); shape.lineTo(xEnd, -edgeZ(n, xEnd)); shape.lineTo(xEnd, edgeZ(n, xEnd)); shape.lineTo(-.004, edgeZ(n, 0)); shape.closePath();
+    const fb = new T.Mesh(new T.ExtrudeGeometry(shape, {depth: .006, bevelEnabled: false}), new T.MeshStandardMaterial({color: 0x3b2418, roughness: .85}));
+    fb.rotation.x = Math.PI / 2; fb.position.y = 0; G.add(fb);   // extrude goes -y (into the neck)
+    const back = new T.Mesh(new T.ExtrudeGeometry(shape, {depth: .016, bevelEnabled: false}), new T.MeshStandardMaterial({color: 0x8a5a34, roughness: .7}));
+    back.rotation.x = Math.PI / 2; back.position.y = -.006; G.add(back);
+    // headstock stub + body hint
+    const head = new T.Mesh(new T.BoxGeometry(.06, .014, neckW(n) + .02), new T.MeshStandardMaterial({color: 0x2a1a12})); head.position.set(-.034, -.007, 0); G.add(head);
+    const body = new T.Mesh(new T.CylinderGeometry(.17, .17, .04, 40), new T.MeshStandardMaterial({color: 0x1d1d22, roughness: .5})); body.position.set(SCALE - .05, -.03, 0); G.add(body);
+    // frets
+    const fm = new T.MeshStandardMaterial({color: 0xcfd3d6, metalness: .8, roughness: .3});
+    for (let f = 1; f <= FRETS; f++){ const x = fretX(f), w = edgeZ(n, x) * 2; const fr = new T.Mesh(new T.BoxGeometry(.0024, .0016, w), fm); fr.position.set(x, .0008, 0); G.add(fr); }
+    const nut = new T.Mesh(new T.BoxGeometry(.004, .004, neckW(n)), new T.MeshStandardMaterial({color: 0xeee8d8})); nut.position.set(-.002, .002, 0); G.add(nut);
+    // inlays
+    const im = new T.MeshStandardMaterial({color: 0xe9e2d0});
+    const dot = (x, z) => { const d = new T.Mesh(new T.CylinderGeometry(.0032, .0032, .0006, 16), im); d.position.set(x, .0003, z); G.add(d); };
+    for (const f of [3,5,7,9,15,17,19,21]){ const x = (fretX(f) + fretX(f - 1)) / 2; dot(x, 0); }
+    for (const f of [12,24]){ const x = (fretX(f) + fretX(f - 1)) / 2; dot(x, -edgeZ(n, x) * .45); dot(x, edgeZ(n, x) * .45); }
+    // fret numbers along the thick-string edge
+    for (const f of [3,5,7,9,12,15,17,19,21,24]){
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64; const cx = c.getContext('2d');
+      cx.fillStyle = '#e9dccd'; cx.font = 'bold 40px Arial'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(String(f), 32, 34);
+      const sp = new T.Sprite(new T.SpriteMaterial({map: new T.CanvasTexture(c), depthTest: false}));
+      const x = (fretX(f) + fretX(f - 1)) / 2; sp.position.set(x, .002, edgeZ(n, x) + .011); sp.scale.set(.012, .012, 1); G.add(sp);
+    }
+    // strings
+    const sm = new T.MeshStandardMaterial({color: 0xd8d2c4, metalness: .9, roughness: .35});
+    for (let s = 0; s < n; s++){
+      const a = new T.Vector3(-.004, .0035, strZ(n, s, 0)), b = new T.Vector3(SCALE, .0035, strZ(n, s, SCALE));
+      const m = new T.Mesh(st.unitCyl, sm); placeSeg(m, a, b, .00045 + s * .00012); G.add(m);
+    }
+    st.strings = n;
+  }
+  /* ---- placeholder left hand: palm + 4 fingers (2-bone IK) + thumb ---- */
+  const FL = {1: [.044, .040], 2: [.048, .044], 3: [.046, .042], 4: [.036, .032], 5: [.040, .034]};
+  function buildHands(){
+    const H = {f: {}, palm: new T.Mesh(new T.BoxGeometry(1, 1, 1), st.mat.skin2), arm: cyl(st.mat.skin2)};
+    st.sc.add(H.palm);
+    for (let f = 1; f <= 5; f++){
+      H.f[f] = {a: cyl(st.mat.skin), b: cyl(st.mat.skin), j: sph(st.mat.skin, .0065), k: sph(st.mat.skin, .0072),
+        tip: sph(new T.MeshStandardMaterial({color: FCOL[f], roughness: .5, depthTest: f === 5}), .007), pos: null};
+      H.f[f].tip.renderOrder = 5;
+    }
+    st.hand = H;
+    const R = {fist: new T.Mesh(new T.BoxGeometry(.05, .045, .07), st.mat.skin2), arm: cyl(st.mat.skin2), tapA: cyl(st.mat.skin), tapTip: sph(new T.MeshStandardMaterial({color: FCOL[7]}), .0062), pos: null, tap: 0};
+    st.sc.add(R.fist);
+    const pg = new T.ConeGeometry(.009, .014, 3); R.pick = new T.Mesh(pg, st.mat.pick); st.sc.add(R.pick);
+    st.rh = R;
+  }
+  function solve2(K, Tg, a, b, pole){
+    const d = new T.Vector3().subVectors(Tg, K); let L = d.length();
+    const u = d.clone().normalize(); L = Math.max(Math.abs(a - b) + 1e-4, Math.min(a + b - 1e-4, L));
+    const x = (a * a - b * b + L * L) / (2 * L), h = Math.sqrt(Math.max(0, a * a - x * x));
+    const p = pole.clone().addScaledVector(u, -pole.dot(u)).normalize();
+    return {M: K.clone().addScaledVector(u, x).addScaledVector(p, h), Tp: K.clone().addScaledVector(u, L)};
+  }
+  /* ---- timeline lookup ---- */
+  function nowState(){
+    const n = song.strings;
+    if (player.playing && player.tl && edPlaying){
+      const tl = player.tl, items = tl.hl || tl.items, now = eng.ctx.currentTime;
+      let base = player.bases[0]; for (const b of player.bases) if (b <= now) base = b;
+      return {items, rel: now - base, playing: true};
+    }
+    return {items: null, playing: false};
+  }
+  function find(items, rel){ let lo = 0, hi = items.length - 1, ix = -1; while (lo <= hi){ const md = (lo + hi) >> 1; if (items[md].t <= rel + 1e-6){ ix = md; lo = md + 1; } else hi = md - 1; } return ix; }
+  /* ---- per-frame ---- */
+  function frame(){
+    if (!st || !st.on) return;
+    st.raf = requestAnimationFrame(frame);
+    const tnow = performance.now() / 1000, dt = Math.min(.1, st.last ? tnow - st.last : .016); st.last = tnow;
+    const n = song.strings; if (st.strings !== n) buildNeck(n);
+    if (!st.plan) st.plan = makePlan(song);
+    const S = nowState(), P = st.plan;
+    let curP = null, nextP = null, curItem = null, nextItem = null, rel = 0, snapAll = false;
+    if (S.playing){
+      rel = S.rel; const it = S.items, ix = find(it, rel);
+      if (ix >= 0){ curItem = it[ix]; curP = P[curItem.mi + ':' + curItem.ei]; }
+      for (let j = ix + 1; j < it.length; j++){ const q = P[it[j].mi + ':' + it[j].ei]; if (q && q.notes.length){ nextItem = it[j]; nextP = q; break; } }
+      if (curItem && rel > curItem.t + curItem.dur) { /* between notes */ }
+      if (Math.abs(rel - st.prevRel) > .5) snapAll = true; st.prevRel = rel;
+    } else {
+      curP = P[cur.mi + ':' + cur.ei] || null; st.prevRel = -99;
+      if (!curP){ const pp = prevPos(); if (pp) curP = P[pp[0] + ':' + pp[1]]; }
+    }
+    const sounding = !S.playing || (curItem && rel < curItem.t + curItem.dur - .01);
+    const lead = nextItem ? Math.min(.16, Math.max(.04, (nextItem.t - (curItem ? curItem.t : nextItem.t - .3)) * .7)) : .16;
+    const goingNext = nextItem && rel >= nextItem.t - lead;
+    // hand position (anchor)
+    const anc = (goingNext ? nextP.anchor : curP ? curP.anchor : (nextP ? nextP.anchor : 1));
+    const kf = snapAll || !S.playing && st.firstStatic ? 1 : 1 - Math.exp(-dt * (S.playing ? 18 : 14));
+    st.anc = st.anc == null || kf === 1 ? anc : st.anc + (anc - st.anc) * kf;
+    const aF = st.anc, slotX = i => pressX(Math.max(1, Math.min(FRETS, Math.round(aF) + i - 1))) + (aF - Math.round(aF)) * (fretX(Math.round(aF) + i) - fretX(Math.round(aF) + i - 1));
+    const H = st.hand, xC = (slotX(1) + slotX(4)) / 2, zEdge = edgeZ(n, xC);
+    // targets per finger
+    const tgt = {};
+    const press = (p, active) => { if (!p) return; for (const x of p.notes){ if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue; const px = pressX(x.f), y = x.mute ? .009 : .0042; tgt[f] = {p: new T.Vector3(px, f === 5 ? .0042 : y, strZ(n, x.s, px) + (f === 5 ? .002 : 0)), on: active}; } };
+    if (sounding) press(curP, true);
+    if (goingNext) press(nextP, false);
+    for (let f = 1; f <= 5; f++){
+      const F = H.f[f]; let want;
+      if (tgt[f]) want = tgt[f].p;
+      else if (f === 5) want = new T.Vector3(xC - .004, -.024, .004);
+      else { const x = slotX(f); want = new T.Vector3(x, .016, strZ(n, Math.min(n - 1, Math.round(n * .45) + (f > 2 ? 1 : 0)), x)); }
+      const k = tgt[f] && tgt[f].on ? (snapAll ? 1 : 1 - Math.exp(-dt * 40)) : kf;
+      F.pos = !F.pos || snapAll || k === 1 ? want.clone() : F.pos.lerp(want, k);
+    }
+    // palm / knuckles (from the thick-string side, wrapping the neck)
+    const kz = zEdge + .013, ky = .018;
+    H.palm.position.set(xC - .004, -.012, kz + .018); H.palm.scale.set(.078, .045, .026); H.palm.rotation.set(-.5, 0, 0);
+    placeSeg(H.arm, new T.Vector3(xC - .01, -.03, kz + .03), new T.Vector3(xC - .16, -.14, kz + .2), .022);
+    const pole = new T.Vector3(0, 1, .6).normalize();
+    for (let f = 1; f <= 5; f++){
+      const F = H.f[f], [a, b] = FL[f];
+      const K = f === 5 ? new T.Vector3(xC - .03, -.018, kz + .006) : new T.Vector3(slotX(f) - .006, ky, kz);
+      const pl = f === 5 ? new T.Vector3(0, -1, .3).normalize() : pole;
+      const {M, Tp} = solve2(K, F.pos, a, b, pl);
+      placeSeg(F.a, K, M, f === 5 ? .007 : .0058); placeSeg(F.b, M, Tp, f === 5 ? .0062 : .005);
+      F.k.position.copy(K); F.j.position.copy(M); F.tip.position.copy(Tp);
+      const pressed = tgt[f] && tgt[f].on && F.pos.distanceTo(tgt[f].p) < .006;
+      F.tip.material.emissive && F.tip.material.emissive.setHex(pressed ? FCOL[f] : 0x000000);
+      F.tip.material.emissiveIntensity = pressed ? .6 : 0;
+      F.tip.scale.setScalar(pressed ? .0072 : .0062);
+    }
+    // right hand: pick strokes or tapping
+    const R = st.rh, xp = SCALE - .135;
+    const tapOf = p => p && p.notes.find(x => x.tap && x.f > 0);
+    const tapNow = (sounding && tapOf(curP)) || (goingNext && tapOf(nextP));
+    let pz, py = .007, px = xp;
+    const zr = s => strZ(n, s, xp), dz = (strZ(n, 1, xp) - strZ(n, 0, xp)) * .55;
+    const strokeOf = p => { if (!p || !p.pick || !p.pickS.length) return null; const zs = p.pickS.map(zr), lo = Math.min(...zs), hi = Math.max(...zs); return p.pick === 'dn' ? [hi + dz, lo - dz] : [lo - dz, hi + dz]; };   // down = thick(+z) -> thin(-z)
+    const sNow = S.playing ? strokeOf(curP) : null, sNext = strokeOf(nextP);
+    if (!S.playing){ const s0 = strokeOf(curP); pz = s0 ? s0[1] : zr(Math.floor(n / 2)); }
+    else {
+      const tau = curItem ? Math.min(.045, curItem.dur * .45) : .04;
+      if (sNow && rel < curItem.t + tau){ const u = Math.max(0, Math.min(1, (rel - curItem.t + tau) / (2 * tau))); pz = sNow[0] + (sNow[1] - sNow[0]) * (u * u * (3 - 2 * u)); }
+      else if (sNext && rel >= nextItem.t - lead){ const u = Math.max(0, Math.min(1, (rel - (nextItem.t - lead)) / Math.max(.01, lead - tau))); const from = sNow ? sNow[1] : (R.pos ? R.pos.z : sNext[0]); pz = u >= 1 ? sNext[0] + (sNext[1] - sNext[0]) * Math.max(0, (rel - nextItem.t + tau) / (2 * tau)) : from + (sNext[0] - from) * u; py = .007 + .006 * Math.sin(Math.PI * Math.min(1, u)); }
+      else { pz = sNow ? sNow[1] : (R.pos ? R.pos.z : zr(Math.floor(n / 2))); py = .011; }
+    }
+    let want = new T.Vector3(px, py, pz);
+    if (tapNow){ const x = pressX(tapNow.f); want = new T.Vector3(x, .0042, strZ(n, tapNow.s, x)); }
+    const kr = snapAll || !S.playing ? 1 : (tapNow || R.tap ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 60));
+    R.pos = !R.pos || kr === 1 ? want.clone() : R.pos.lerp(want, kr);
+    R.tap = tapNow ? 1 : 0;
+    const ex = R.pos.x, onTap = !!tapNow || R.pos.x < SCALE - .2;
+    if (onTap){
+      R.fist.position.set(ex + .03, .045, R.pos.z - .045); R.fist.rotation.set(.4, 0, 0);
+      placeSeg(R.tapA, new T.Vector3(ex + .02, .03, R.pos.z - .03), R.pos, .0062); R.tapA.visible = R.tapTip.visible = true; R.tapTip.position.copy(R.pos);
+      R.pick.position.set(ex + .045, .03, R.pos.z - .05);
+    } else {
+      R.tapA.visible = R.tapTip.visible = false;
+      R.pick.position.copy(R.pos).add(new T.Vector3(0, .004, 0)); R.pick.rotation.set(0, 0, Math.PI);
+      R.fist.position.set(R.pos.x + .012, R.pos.y + .03, R.pos.z - .022); R.fist.rotation.set(-.2, 0, 0);
+    }
+    placeSeg(R.arm, R.fist.position.clone().add(new T.Vector3(.02, .01, -.02)), R.fist.position.clone().add(new T.Vector3(.2, .12, -.12)), .024);
+    // sounding-note markers
+    markers(n, sounding ? curP : null, goingNext ? null : nextP);
+    // camera follows the hand
+    const fx = Math.max(.05, Math.min(SCALE - .2, xC));
+    st.fx = st.fx == null || snapAll ? fx : st.fx + (fx - st.fx) * (1 - Math.exp(-dt * 4));
+    placeCam();
+    st.firstStatic = false;
+    st.r.render(st.sc, st.cam);
+  }
+  function markers(n, P, N){
+    const want = [];
+    if (P) for (const x of P.notes) want.push({x, on: true});
+    if (N) for (const x of N.notes) want.push({x, on: false});
+    while (st.marks.length < want.length){
+      const m = new T.Mesh(new T.RingGeometry(.0042, .0062, 24), new T.MeshBasicMaterial({color: 0xffffff, transparent: true, side: T.DoubleSide, depthTest: false}));
+      m.rotation.x = -Math.PI / 2; st.sc.add(m); st.marks.push(m);
+    }
+    st.marks.forEach((m, i) => {
+      const w = want[i]; m.visible = !!w; if (!w) return;
+      const px = w.x.f > 0 ? pressX(w.x.f) : -.012; m.position.set(px, .0062, strZ(n, w.x.s, px));
+      m.material.color.setHex(FCOL[w.x.fg] || 0xffffff); m.material.opacity = w.on ? .95 : .35;
+    });
+  }
+  const VIEWS = {
+    tab:    {yaw: 0, pitch: 1.35, dist: .24, up: [0, 0, -1]},     // straight onto the board, 1st string on top (like TAB)
+    player: {yaw: .45, pitch: .55, dist: .26, up: [0, 0, -1]},    // over the neck from the player's side
+    front:  {yaw: Math.PI, pitch: 1.2, dist: .28, up: [0, 0, 1]},  // audience: headstock on the right
+  };
+  function setView(v){ const V = VIEWS[v] || VIEWS.tab; st.view = v; st.yaw = V.yaw; st.pitch = V.pitch; st.dist = V.dist; st.upV = V.up; lsSet('easytab-3dview', v); }
+  function placeCam(){
+    const up = new T.Vector3(...st.upV), tgt = new T.Vector3(st.fx, 0, 0);
+    // spherical around target: pitch from the board plane toward +y, yaw around +y
+    const cp = Math.cos(st.pitch), off = new T.Vector3(Math.sin(st.yaw) * cp, Math.sin(st.pitch), (up.z < 0 ? 1 : -1) * Math.cos(st.yaw) * cp);
+    st.cam.position.copy(tgt).addScaledVector(off, st.dist);
+    st.cam.up.copy(new T.Vector3(0, 1, 0)).lerp(up, Math.min(1, Math.max(0, (st.pitch - .2) / 1.0))).normalize();
+    st.cam.lookAt(tgt);
+  }
+  function resize(){ if (!st) return; const w = st.box.clientWidth, h = st.box.clientHeight; if (!w || !h) return; st.r.setSize(w, h); st.cam.aspect = w / h; st.cam.updateProjectionMatrix(); }
+  return {
+    async open(box){
+      await load();
+      if (!st){ build(box); buildHands(); new ResizeObserver(resize).observe(box); }
+      st.on = true; st.firstStatic = true; st.plan = null; resize(); cancelAnimationFrame(st.raf); st.last = 0; frame();
+    },
+    close(){ if (st){ st.on = false; cancelAnimationFrame(st.raf); } },
+    dirty(){ if (st) st.plan = null; },
+    view(v){ if (st) setView(v); },
+    get on(){ return !!(st && st.on); },
+    makePlan,
+  };
+})();
+
+async function set3d(on){
+  lsSet('easytab-3d', on ? '1' : '0'); $('#b3d').classList.toggle('on', on); $('#h3d').hidden = !on;
+  if (!on){ H3D.close(); return; }
+  try { await H3D.open($('#h3dBox')); } catch (e){ toast(e.message); $('#h3d').hidden = true; $('#b3d').classList.remove('on'); lsSet('easytab-3d', '0'); }
+}
+$('#b3d').onclick = ev => { ev.target.blur(); set3d($('#h3d').hidden); };
+$('#h3Close').onclick = () => set3d(false);
+$('#h3View').value = lsGet('easytab-3dview') || 'tab';
+$('#h3View').onchange = ev => { H3D.view(ev.target.value); ev.target.blur(); };
+$('#h3Size').value = lsGet('easytab-3dsize') || '320';
+$('#h3dBox').style.height = $('#h3Size').value + 'px';
+$('#h3Size').onchange = ev => { lsSet('easytab-3dsize', ev.target.value); $('#h3dBox').style.height = ev.target.value + 'px'; ev.target.blur(); };
+if (lsGet('easytab-3d') === '1') setTimeout(() => set3d(true), 300);
 
 /* =========================================================
    APP: mobile player view
