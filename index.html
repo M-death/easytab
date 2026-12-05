@@ -248,7 +248,7 @@ svg.sys{display:block;max-width:100%;height:auto}
   <div id="h3d" hidden>
     <div class="h3bar">
       <b>3D表示</b>
-      <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option></select>
+      <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option><option value="side">ネックの断面（握り方）</option></select>
       <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
       <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます</span>
       <button id="h3Close" aria-label="閉じる">×</button>
@@ -2758,7 +2758,7 @@ const H3D = (() => {
     r.domElement.addEventListener('pointerdown', ev => { drag = {x: ev.clientX, y: ev.clientY}; r.domElement.setPointerCapture(ev.pointerId); });
     r.domElement.addEventListener('pointermove', ev => { if (!drag) return; g.yaw -= (ev.clientX - drag.x) * .008; g.pitch = Math.max(-1.4, Math.min(1.4, g.pitch + (ev.clientY - drag.y) * .008)); drag = {x: ev.clientX, y: ev.clientY}; });
     r.domElement.addEventListener('pointerup', () => { drag = null; });
-    r.domElement.addEventListener('wheel', ev => { ev.preventDefault(); g.dist = Math.max(.12, Math.min(1.6, g.dist * (ev.deltaY > 0 ? 1.1 : 1 / 1.1))); }, {passive: false});
+    r.domElement.addEventListener('wheel', ev => { ev.preventDefault(); g.dist = Math.max(.12, Math.min(3, g.dist * (ev.deltaY > 0 ? 1.1 : 1 / 1.1))); }, {passive: false});
     setView(lsGet('easytab-3dview') || 'tab');
     return g;
   }
@@ -2780,8 +2780,8 @@ const H3D = (() => {
     const back = new T.Mesh(new T.ExtrudeGeometry(shape, {depth: .016, bevelEnabled: false}), new T.MeshStandardMaterial({color: 0x8a5a34, roughness: .7}));
     back.rotation.x = Math.PI / 2; back.position.y = -.006; G.add(back);
     // headstock stub + body hint
-    const head = new T.Mesh(new T.BoxGeometry(.06, .014, neckW(n) + .02), new T.MeshStandardMaterial({color: 0x2a1a12})); head.position.set(-.034, -.007, 0); G.add(head);
-    const body = new T.Mesh(new T.CylinderGeometry(.17, .17, .04, 40), new T.MeshStandardMaterial({color: 0x1d1d22, roughness: .5})); body.position.set(SCALE - .05, -.03, 0); G.add(body);
+    st.head = null; const head = st.head = new T.Mesh(new T.BoxGeometry(.06, .014, neckW(n) + .02), new T.MeshStandardMaterial({color: 0x2a1a12})); head.position.set(-.034, -.007, 0); G.add(head);
+    const body = st.body = new T.Mesh(new T.CylinderGeometry(.17, .17, .04, 40), new T.MeshStandardMaterial({color: 0x1d1d22, roughness: .5})); body.position.set(SCALE - .05, -.03, 0); G.add(body);
     // frets
     const fm = new T.MeshStandardMaterial({color: 0xcfd3d6, metalness: .8, roughness: .3});
     for (let f = 1; f <= FRETS; f++){ const x = fretX(f), w = edgeZ(n, x) * 2; const fr = new T.Mesh(new T.BoxGeometry(.0024, .0016, w), fm); fr.position.set(x, .0008, 0); G.add(fr); }
@@ -2838,7 +2838,7 @@ const H3D = (() => {
     const buf = await r.arrayBuffer();
     const parse = () => new Promise((res, rej) => new T.GLTFLoader().parse(buf.slice(0), '', res, rej));
     const gl = await parse(), gr = await parse();
-    QL = basisQ(new T.Vector3(1, 0, 0), new T.Vector3(0, .3, 1).normalize(), new T.Vector3(0, -1, .3).normalize());
+    QL = leftQ();
     QR = basisQ(new T.Vector3(-1, 0, 0), new T.Vector3(0, .2, -1).normalize(), new T.Vector3(0, -1, -.2).normalize());
     st.model = {L: rigOf(gl.scene, true), R: rigOf(gr.scene, false)};
     for (const o of st.sticks) o.visible = false;
@@ -2883,11 +2883,14 @@ const H3D = (() => {
   function curl(rig, k, a, b, c, z){ const C = rig.ch[k]; [a, b, c].forEach((v, i) => { C[i].x = v; C[i].z = i ? 0 : (z || 0); setPose(C[i]); }); C[0].b.updateMatrixWorld(true); }
   const basisQ = (x, y, z) => new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
   let QL = null, QR = null;
+  const TUNE = () => Object.assign({fy: .75, fz: .66, kx: .004, ky: -.005, kz: .035, tx: -.015, ty: -.026, tz: 0}, window.__h3d || {});
+  function leftQ(){ const t = TUNE(), f = new T.Vector3(0, t.fy, t.fz).normalize(); return basisQ(new T.Vector3(1, 0, 0), f, new T.Vector3(0, -f.z, f.y)); }
   function drawModel(H, n, xC, zEdge, tipWant, R, tapNow, dt, snap){
     const M = st.model, L = M.L;
     // left hand: knuckles just beyond the 1st-string edge, palm toward the neck, thumb behind
     L.g.quaternion.copy(QL);
-    const K = new T.Vector3(xC + .004, .012, -(zEdge + .016));
+    const tu = TUNE(); if (window.__h3d) QL = leftQ();
+    const K = new T.Vector3(xC + tu.kx, tu.ky, -(zEdge + tu.kz));
     L.g.position.copy(K).sub(M.L.mK.clone().applyQuaternion(QL));
     L.g.updateMatrixWorld(true);
     for (let f = 1; f <= 5; f++){ solve(L, FN[f], tipWant[f], 6); H.f[f].tip.position.copy(tipOf(L, FN[f])); }
@@ -2967,7 +2970,7 @@ const H3D = (() => {
     for (let f = 1; f <= 5; f++){
       const F = H.f[f]; let want;
       if (tgt[f]) want = tgt[f].p;
-      else if (f === 5) want = new T.Vector3(xC - .008, -.027, .002);
+      else if (f === 5){ const tu = TUNE(); want = new T.Vector3(xC + tu.tx, tu.ty, tu.tz); }
       else { const x = slotX(f); want = new T.Vector3(x, .014, strZ(n, Math.min(n - 1, Math.round(n * .4) + (f > 2 ? 1 : 0)), x)); }
       const k = tgt[f] && tgt[f].on ? (snapAll ? 1 : 1 - Math.exp(-dt * 40)) : kf;
       F.pos = !F.pos || snapAll || k === 1 ? want.clone() : F.pos.lerp(want, k);
@@ -3055,14 +3058,18 @@ const H3D = (() => {
     tab:    {yaw: 0, pitch: 1.35, dist: .24, up: [0, 0, -1]},     // straight onto the board, 1st string on top (like TAB)
     player: {yaw: .45, pitch: .55, dist: .26, up: [0, 0, -1]},    // over the neck from the player's side
     front:  {yaw: Math.PI, pitch: 1.2, dist: .28, up: [0, 0, 1]},  // audience: headstock on the right
+    side:   {yaw: -Math.PI / 2, pitch: 0, dist: .9, up: [0, 0, 1], fix: true, fov: 10, ty: -.012},   // far beyond the headstock, narrow lens: neck cross-section and the grip
   };
-  function setView(v){ const V = VIEWS[v] || VIEWS.tab; st.view = v; st.yaw = V.yaw; st.pitch = V.pitch; st.dist = V.dist; st.upV = V.up; lsSet('easytab-3dview', v); }
+  function setView(v){ const V = VIEWS[v] || VIEWS.tab; st.view = v; st.yaw = V.yaw; st.pitch = V.pitch; st.dist = V.dist; st.upV = V.up; st.upFix = !!V.fix; st.ty = V.ty || 0; st.cam.fov = V.fov || 34; st.cam.updateProjectionMatrix(); lsSet('easytab-3dview', v); }
   function placeCam(){
-    const up = new T.Vector3(...st.upV), tgt = new T.Vector3(st.fx, 0, 0);
+    const up = new T.Vector3(...st.upV), tgt = new T.Vector3(st.fx, st.ty || 0, 0);
     // spherical around target: pitch from the board plane toward +y, yaw around +y
     const cp = Math.cos(st.pitch), off = new T.Vector3(Math.sin(st.yaw) * cp, Math.sin(st.pitch), (up.z < 0 ? 1 : -1) * Math.cos(st.yaw) * cp);
     st.cam.position.copy(tgt).addScaledVector(off, st.dist);
-    st.cam.up.copy(new T.Vector3(0, 1, 0)).lerp(up, Math.min(1, Math.max(0, (st.pitch - .2) / 1.0))).normalize();
+    const sv = st.view !== 'side';
+    if (st.head){ st.head.visible = sv; st.body.visible = sv; }
+    if (st.model){ st.model.R.g.visible = sv; st.rh.pick.visible = sv; }
+    if (st.upFix) st.cam.up.copy(up); else st.cam.up.copy(new T.Vector3(0, 1, 0)).lerp(up, Math.min(1, Math.max(0, (st.pitch - .2) / 1.0))).normalize();
     st.cam.lookAt(tgt);
   }
   function resize(){ if (!st) return; const w = st.box.clientWidth, h = st.box.clientHeight; if (!w || !h) return; st.r.setSize(w, h); st.cam.aspect = w / h; st.cam.updateProjectionMatrix(); }
@@ -3076,10 +3083,12 @@ const H3D = (() => {
     dirty(){ if (st) st.plan = null; },
     view(v){ if (st) setView(v); },
     get on(){ return !!(st && st.on); },
+    debug(){ if (!st || !st.model) return null; const L = st.model.L, w = o => o.getWorldPosition(new T.Vector3()).toArray().map(v => +v.toFixed(3)); const r = {g: L.g.position.toArray().map(v => +v.toFixed(3))}; for (const k of ['index','middle','pinky','thumb']) r[k] = [w(L.ch[k][0].b), w(L.ch[k][1].b), tipOf(L, k).toArray().map(v => +v.toFixed(3))]; let wr = null; L.g.traverse(o => { if (o.isBone && /^hand/.test(o.name)) wr = o; }); r.wrist = wr && w(wr); return r; },
     makePlan,
   };
 })();
 
+window.H3D = H3D;
 async function set3d(on){
   lsSet('easytab-3d', on ? '1' : '0'); $('#b3d').classList.toggle('on', on); $('#h3d').hidden = !on;
   if (!on){ H3D.close(); return; }
