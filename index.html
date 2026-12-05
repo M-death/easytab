@@ -485,7 +485,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.14.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2723,11 +2723,21 @@ const H3D = (() => {
         if (fixed) anchor = Math.max(1, fixed.f - fixed.fg + 1);
         else {
           const lo = Math.min(...lh.map(x => x.f)), hi = Math.max(...lh.map(x => x.f));
-          if (hi - lo > 3) anchor = lo;
+          if (hi - lo > 3 || lh.length >= 2) anchor = lo;   // chords: index on the lowest fret
           else if (lo < anchor) anchor = lo;
           else if (hi > anchor + 3) anchor = hi - 3;
         }
-        for (const x of lh) if (!(x.fg >= 1 && x.fg <= 5)) x.fg = Math.max(1, Math.min(4, x.f - anchor + 1));
+        const auto = lh.filter(x => !(x.fg >= 1 && x.fg <= 5));
+        for (const x of auto) x.fg = Math.max(1, Math.min(4, x.f - anchor + 1));
+        // one finger per note when possible (power chords: 1 on the root, 3 and 4 on the 5th and the octave);
+        // the thicker string keeps the finger, the next one moves to a free finger
+        const used = new Set(lh.filter(x => !auto.includes(x)).map(x => x.fg));
+        auto.sort((a, b) => a.f - b.f || b.s - a.s);
+        for (const x of auto){
+          if (!used.has(x.fg)){ used.add(x.fg); continue; }
+          const up = [x.fg + 1, x.fg + 2, x.fg + 3].find(f => f <= 4 && !used.has(f));
+          if (up){ x.fg = up; used.add(up); }   // otherwise the same finger lies across (barre)
+        }
       }
       for (const x of notes) if (x.tap && !(x.fg >= 6)) x.fg = 7;
       const em = e.m || [], man = em.find(x => x === 'dn' || x === 'up');
@@ -2973,7 +2983,7 @@ const H3D = (() => {
     const H = st.hand, xC = (slotX(1) + slotX(4)) / 2, zEdge = edgeZ(n, xC);
     // targets per finger
     const tgt = {};
-    const press = (p, active) => { if (!p) return; for (const x of p.notes){ if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue; const px = pressX(x.f), y = x.mute ? .009 : .0042; tgt[f] = {p: new T.Vector3(px, f === 5 ? .0042 : y, strZ(n, x.s, px) + (f === 5 ? .002 : 0)), on: active}; } };
+    const press = (p, active) => { if (!p) return; for (const x of [...p.notes].sort((a, b) => b.s - a.s)){ if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue; const px = pressX(x.f), y = x.mute ? .009 : .0042; tgt[f] = {p: new T.Vector3(px, f === 5 ? .0042 : y, strZ(n, x.s, px) + (f === 5 ? .002 : 0)), on: active}; } };
     if (sounding) press(curP, true);
     // hammer-on / pull-off: fingers on lower frets of the same legato run stay pressed (or are placed in advance)
     if (sounding && curP) for (const x of curP.notes){
