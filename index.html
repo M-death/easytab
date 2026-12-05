@@ -113,6 +113,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 #h3d{background:#2b211c;border-bottom:1px solid #d6ccc0;display:flex;flex-direction:column}
 #h3d[hidden]{display:none}
 #h3d .h3bar{display:flex;align-items:center;gap:10px;padding:4px 10px;color:#e9dccd;font-size:12px;flex-wrap:wrap}
+#h3d .h3auto{display:inline-flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap}
 #h3d select,#h3d button{border:1px solid #5a4639;background:#3a2c24;color:#f1e6da;border-radius:6px;padding:2px 8px;min-height:28px;cursor:pointer}
 #h3d .h3hint{opacity:.75}
 #h3d .h3hint i{font-style:normal;font-weight:800}
@@ -251,7 +252,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option><option value="side">ネックの断面（握り方）</option></select>
       <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
       <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます</span>
-      <button id="h3Perf" title="Blender（AVER Performer）で演奏動画を作るための、手の動きのログを書き出します">🎬 動きログ</button>
+      <button id="h3Perf" title="Blender（AVER Performer）で演奏動画を作るための、手の動きのログ（曲データ入り）を書き出します">🎬 動きログ</button><button id="h3PerfDir" title="動きログを置くフォルダを選び直す（AVER Performer の logs など）">📁</button><label class="h3auto" title="上書き保存・名前を付けて保存のたびに、動きログも自動で書き出します（3D表示を開いていなくても可）"><input type="checkbox" id="h3Auto"> 保存時に更新</label>
       <button id="h3Close" aria-label="閉じる">×</button>
     </div>
     <div id="h3dBox"></div>
@@ -486,8 +487,8 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.16.0';
-const APP_DATE = '2026-12-05';
+const APP_VERSION = '1.17.0';
+const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
 const SN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
@@ -1541,7 +1542,7 @@ function readFile(cb){
   inp.onchange = () => {
     const f = inp.files && inp.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => { try { cb(normalize(JSON.parse(String(r.result))), f.name); } catch (e){ toast('読み込めませんでした：' + e.message); } };
+    r.onload = () => { try { const o = JSON.parse(String(r.result)); cb(normalize(JSON.parse(String(r.result))), f.name, o); } catch (e){ toast('読み込めませんでした：' + e.message); } };
     r.readAsText(f);
   };
   inp.click();
@@ -2152,13 +2153,14 @@ async function saveSong(as){
       let h = as ? null : fileHandle;
       if (!h) h = await window.showSaveFilePicker({suggestedName: fileName || suggested, types: FT});
       await writeHandle(h);
-      setFile(h.name, h); setDirty(false); toast('保存しました：' + h.name); return;
+      setFile(h.name, h); setDirty(false); diskRaw = JSON.parse(JSON.stringify(doc)); toast('保存しました：' + h.name); perfAfterSave(); return;
     } catch (e){ if (e && e.name === 'AbortError') return; toast('保存できませんでした：' + e.message); return; }
   }
-  if (await saveBlob(suggested, JSON.stringify(doc, null, 1))){ setFile(suggested, null); setDirty(false); }
+  if (await saveBlob(suggested, JSON.stringify(doc, null, 1))){ setFile(suggested, null); setDirty(false); diskRaw = JSON.parse(JSON.stringify(doc)); perfAfterSave(); }
 }
-function loadSong(s, name, handle){
-  player.stop(); snap(); part = 0; setDoc(s); cur = {mi:0, ei:0, s:0}; resetT(); changed();
+let diskRaw = null;   // v1.17: the file as it is on disk (for AVER Performer to tell whether a motion log is up to date)
+function loadSong(s, name, handle, raw){
+  diskRaw = raw || null; player.stop(); snap(); part = 0; setDoc(s); cur = {mi:0, ei:0, s:0}; resetT(); changed();
   setFile(name || '', handle || null); setDirty(false);
   toast('「' + (s.info.title || '無題') + '」を開きました');
 }
@@ -2166,11 +2168,11 @@ async function openSong(){
   if (FS_OK){
     try {
       const [h] = await window.showOpenFilePicker({types: FT});
-      const f = await h.getFile();
-      loadSong(normalize(JSON.parse(await f.text())), h.name, h); return;
+      const f = await h.getFile(), tx = await f.text();
+      loadSong(normalize(JSON.parse(tx)), h.name, h, JSON.parse(tx)); return;
     } catch (e){ if (e && e.name === 'AbortError') return; toast('読み込めませんでした：' + e.message); return; }
   }
-  readFile((s, name) => loadSong(s, name, null));
+  readFile((s, name, raw) => loadSong(s, name, null, raw));
 }
 if (FS_OK) kvGet('handle').then(h => { if (h && h.name){ fileHandle = h; fileName = h.name; updFileLabel(); } });
 $('#bNew').onclick = async () => {
@@ -3161,7 +3163,9 @@ const H3D = (() => {
         if (i % 120 === 0){ if (prog) prog(i / N); await new Promise(res => setTimeout(res, 0)); }
       }
       st.ov = null; st.noDraw = false;
-      return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, title: song.info.title || '', tempo: song.info.tempo, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
+      const d = JSON.parse(JSON.stringify(doc));
+      return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, exportedAt: new Date().toISOString(), songFile: fileName || '', songHash: await songHash(d), diskHash: !dirty && diskRaw ? await songHash(diskRaw) : null, song: d,
+        title: song.info.title || '', tempo: song.info.tempo, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
         layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap',
         measures: Object.keys(mt).map(k => ({mi: +k, t: r3(mt[k]), ts: (song.measures[k] && song.measures[k].ts) || [4, 4]})).sort((a, b) => a.t - b.t),
         notes: items.filter(it => it.notes.length).map(it => ({t: r3(it.t), dur: r3(it.dur), mi: it.mi, n: it.notes.map(n => [n.s, n.f, n.midi])})),
@@ -3178,19 +3182,48 @@ async function set3d(on){
 }
 $('#b3d').onclick = ev => { ev.target.blur(); set3d($('#h3d').hidden); };
 $('#h3Close').onclick = () => set3d(false);
-$('#h3Perf').onclick = async ev => {
-  ev.target.blur(); if (S_busyPerf) return; S_busyPerf = true;
-  const btn = ev.target, lbl = btn.textContent;
-  try {
-    const fps = 30;
-    let log; try { log = await H3D.exportPerf(fps, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; }); } finally { H3D.endRender && H3D.endRender(); }
-    const name = (song.info.title || 'song').replace(/[\\/:*?"<>|]/g, '_') + '.perf.json';
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(log)], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast('動きログを書き出しました（' + log.frames.length + 'フレーム）');
-  } catch (e){ toast('書き出せませんでした：' + e.message); }
-  btn.textContent = lbl; S_busyPerf = false;
-};
+/* ---- motion log for AVER Performer (v1.16: export / v1.17: song inside, fixed folder, auto on save) ---- */
+function canonJSON(v){
+  if (Array.isArray(v)) return '[' + v.map(canonJSON).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonJSON(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+async function songHash(d){
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonJSON(d))); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  catch (e){ return ''; }
+}
+function perfName(){ const base = fileName ? fileName.replace(/\.etab\.json$/i, '').replace(/\.json$/i, '') : safeName(song.info.title); return base + '.perf.json'; }
+async function perfDir(pick){
+  if (!FS_OK || !window.showDirectoryPicker) return null;
+  let d = pick ? null : await kvGet('perfDir');
+  if (!d){
+    if (!pick && !await ask('動きログを置くフォルダを選んでください。\n（AVER Performer の logs フォルダ、または曲ファイルと同じフォルダがおすすめです。次からはそこへ自動で保存します）')) return null;
+    try { d = await window.showDirectoryPicker({id: 'easytab-perf', mode: 'readwrite'}); } catch (e){ return null; }
+    kvSet('perfDir', d);
+  }
+  let p = await d.queryPermission({mode: 'readwrite'});
+  if (p !== 'granted') p = await d.requestPermission({mode: 'readwrite'});
+  return p === 'granted' ? d : null;
+}
 let S_busyPerf = false;
+async function exportPerfLog(quiet){
+  if (S_busyPerf) return; S_busyPerf = true;
+  const btn = $('#h3Perf'), lbl = '🎬 動きログ', wasOn = H3D.on;
+  try {
+    if (!wasOn) await H3D.open($('#h3dBox'));   // 3D表示を閉じていても計算だけする（画面には出さない）
+    let log; try { log = await H3D.exportPerf(30, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; if (quiet) toast('動きログを書き出し中 ' + Math.round(p * 100) + '%'); }); }
+    finally { H3D.endRender && H3D.endRender(); if (!wasOn) H3D.close(); }
+    const text = JSON.stringify(log), name = perfName(), dir = await perfDir(false);
+    if (dir){ const fh = await dir.getFileHandle(name, {create: true}); const w = await fh.createWritable(); await w.write(text); await w.close(); toast('動きログを保存しました：' + dir.name + '/' + name + '（' + log.frames.length + 'フレーム）'); }
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('動きログを書き出しました（' + log.frames.length + 'フレーム）'); }
+  } catch (e){ toast('動きログを書き出せませんでした：' + e.message); }
+  btn.textContent = lbl; S_busyPerf = false;
+}
+$('#h3Perf').onclick = ev => { ev.target.blur(); exportPerfLog(false); };
+$('#h3PerfDir').onclick = async ev => { ev.target.blur(); const d = await perfDir(true); if (d) toast('動きログの保存先：' + d.name); };
+$('#h3Auto').checked = lsGet('easytab-perfauto') === '1';
+$('#h3Auto').onchange = ev => { lsSet('easytab-perfauto', ev.target.checked ? '1' : '0'); ev.target.blur(); if (ev.target.checked) toast('保存のたびに動きログも書き出します'); };
+function perfAfterSave(){ if (lsGet('easytab-perfauto') === '1') setTimeout(() => exportPerfLog(true), 300); }
 $('#h3View').value = lsGet('easytab-3dview') || 'tab';
 $('#h3View').onchange = ev => { H3D.view(ev.target.value); ev.target.blur(); };
 $('#h3Size').value = lsGet('easytab-3dsize') || '320';
@@ -3276,7 +3309,7 @@ updFileLabel();
 document.querySelectorAll('.ver').forEach(el => { el.textContent = 'v' + APP_VERSION; el.title = 'バージョン ' + APP_VERSION + '（' + APP_DATE + '）'; });
 document.querySelectorAll('.credit').forEach(el => el.insertAdjacentText('beforeend', '　・　v' + APP_VERSION));
 setView(startView);
-window.__et = {version: APP_VERSION, openHandle: async h => { try { const f = await h.getFile(); loadSong(normalize(JSON.parse(await f.text())), h.name, h); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
+window.__et = {version: APP_VERSION, exportPerfLog: q => exportPerfLog(q), openHandle: async h => { try { const f = await h.getFile(), tx = await f.text(); loadSong(normalize(JSON.parse(tx)), h.name, h, JSON.parse(tx)); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
 }
 </script>
 
