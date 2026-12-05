@@ -426,7 +426,7 @@ svg.sys{display:block;max-width:100%;height:auto}
     <h3>指番号・ピッキング</h3>
     <kbd>F</kbd><span>指番号の入力モード。左手 1〜4＝人差し指〜小指、5＝親指（T）。右手（タッピングなど）6＝i 人差し指、7＝m 中指、8＝a 薬指（茶色の斜体で表示）。0＝消す。押すと次の数字へ進みます（和音は上の弦から順に）。Enter で飛ばす、F か Esc で終了。右クリックでも付けられます</span>
     <kbd>指番号</kbd><span>フレット番号の右下に青い数字で表示。チェックを外すと隠せます（PDFも同じ）</span>
-    <kbd>ピッキング自動</kbd><span>記号を付けていない音に薄い色で ⊓V を表示。オルタネイト＝音ごとに交互（1拍以上の休みの後はダウンから）。拍に合わせる＝拍の中の細かさに合わせて表拍ダウン・裏拍アップ（ストローク向き）。ハンマリング・プリング・スライド・タイ・スラーで鳴らす音とタッピングはピッキングしない扱いです</span>
+    <kbd>ピッキング自動</kbd><span>記号を付けていない音に薄い色で ⊓V を表示。オルタネイト＝音ごとに交互（1拍以上の休み・1拍以上のばした音の後はダウンから）。拍に合わせる＝拍の中の細かさに合わせて表拍ダウン・裏拍アップ（ストローク向き）。ハンマリング・プリング・スライド・タイ・スラーで鳴らす音とタッピングはピッキングしない扱いです</span>
     <h3>ツインギター</h3>
     <kbd>ツインギター</kbd><span>Gt.1とGt.2の2本で書く。それぞれ弦数・チューニングを変えられます（弦数・チューニングの欄は編集中のギターに効きます）</span>
     <kbd>Tab</kbd><span>編集するギターを切り替え（段をクリックしても切り替わります）</span>
@@ -670,7 +670,7 @@ function lastFilled(song){
 const FG_TXT = ['', '1', '2', '3', '4', 'T', 'i', 'm', 'a'];   // 1-5 左手（T＝親指）、6-8 右手（タッピングなど：i 人差し指 m 中指 a 薬指）
 const dispOf = song => Object.assign({fg: true, pick: 'alt'}, song.disp || {});
 /* picking directions for events that have no ⊓/V written by hand.
-   alt  : strict alternate picking (down after a rest of one beat or longer)
+   alt  : strict alternate picking (down again after a rest, or a note, of one beat or longer)
    beat : by the grid of each beat (on the grid = down, between = up)
    Notes reached by hammer-on / pull-off / slide / tie / slur, and tapped notes, are not picked. */
 function autoPick(song){
@@ -695,7 +695,7 @@ function autoPick(song){
       rest = 0;
       const mk = manual(e);
       if (mk) dir = mk; else res[p[0] + ':' + p[1]] = dir;
-      dir = dir === 'dn' ? 'up' : 'dn';
+      dir = evT(e) >= bl - 0.01 ? 'dn' : dir === 'dn' ? 'up' : 'dn';   // 1拍以上のばした音の次もダウンから
     });
     return res;
   }
