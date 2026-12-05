@@ -2925,6 +2925,7 @@ const H3D = (() => {
   }
   /* ---- timeline lookup ---- */
   function nowState(){
+    if (st.ov) return {items: st.ov.items, rel: st.ov.rel, playing: true};
     const n = song.strings;
     if (player.playing && player.tl && edPlaying){
       const tl = player.tl, items = tl.hl || tl.items, now = eng.ctx.currentTime;
@@ -2935,10 +2936,13 @@ const H3D = (() => {
   }
   function find(items, rel){ let lo = 0, hi = items.length - 1, ix = -1; while (lo <= hi){ const md = (lo + hi) >> 1; if (items[md].t <= rel + 1e-6){ ix = md; lo = md + 1; } else hi = md - 1; } return ix; }
   /* ---- per-frame ---- */
-  function frame(){
-    if (!st || !st.on) return;
-    st.raf = requestAnimationFrame(frame);
-    const tnow = performance.now() / 1000, dt = Math.min(.1, st.last ? tnow - st.last : .016); st.last = tnow;
+  function frame(once){
+    if (!st || (!st.on && once !== true)) return;
+    const OV = st.ov;
+    if (once !== true) st.raf = requestAnimationFrame(frame);
+    else if (!OV) return;
+    const tnow = performance.now() / 1000; let dt = Math.min(.1, st.last ? tnow - st.last : .016); st.last = tnow;
+    if (OV){ if (once !== true) return; dt = OV.dt; }
     const n = song.strings; if (st.strings !== n) buildNeck(n);
     if (!st.plan) st.plan = makePlan(song);
     const S = nowState(), P = st.plan;
@@ -3006,7 +3010,7 @@ const H3D = (() => {
     // sounding-note markers
     markers(n, sounding ? curP : null, goingNext ? null : nextP);
     // camera follows the hand
-    const fx = Math.max(.05, Math.min(SCALE - .2, xC));
+    const fx = st.ov && st.ov.fx != null ? st.ov.fx : Math.max(.05, Math.min(SCALE - .2, xC));
     st.fx = st.fx == null || snapAll ? fx : st.fx + (fx - st.fx) * (1 - Math.exp(-dt * 4));
     placeCam();
     st.firstStatic = false;
@@ -3083,6 +3087,18 @@ const H3D = (() => {
     dirty(){ if (st) st.plan = null; },
     view(v){ if (st) setView(v); },
     get on(){ return !!(st && st.on); },
+    /* offline rendering (e.g. to make a video): render the song at time t (seconds) with a fixed frame step */
+    renderAt(t, o){
+      if (!st) return;
+      if (!st.ov || (o && o.reset)){ st.ov = {items: buildTimeline(song, {from: 0, noAcc: true}).items, dt: 1 / 30}; st.prevRel = -99; }
+      if (o && o.fx !== undefined) st.ov.fx = o.fx;
+      if (o && o.dt) st.ov.dt = o.dt;
+      st.ov.rel = t; frame(true);
+      return st.r.domElement.toDataURL('image/jpeg', .9);
+    },
+    endRender(){ if (st) st.ov = null; },
+    setCam(o){ if (!st) return; Object.assign(st, o); },
+    tl(){ return buildTimeline(song, {from: 0, noAcc: true}).items.map(it => ({t: it.t, dur: it.dur, notes: it.notes.map(n => ({midi: n.midi, s: n.s, f: n.f}))})); },
     err(){ if (!st || !st.model) return null; const L = st.model.L, H = st.hand, r = {}; for (let f = 1; f <= 5; f++) r[f] = +(tipOf(L, FN[f]).distanceTo(H.f[f].pos) * 1000).toFixed(1); return r; },
     debug(){ if (!st || !st.model) return null; const L = st.model.L, w = o => o.getWorldPosition(new T.Vector3()).toArray().map(v => +v.toFixed(3)); const r = {g: L.g.position.toArray().map(v => +v.toFixed(3))}; for (const k of ['index','middle','pinky','thumb']) r[k] = [w(L.ch[k][0].b), w(L.ch[k][1].b), tipOf(L, k).toArray().map(v => +v.toFixed(3))]; let wr = null; L.g.traverse(o => { if (o.isBone && /^hand/.test(o.name)) wr = o; }); r.wrist = wr && w(wr); return r; },
     makePlan,
