@@ -67,6 +67,10 @@ svg.sys{display:block;max-width:100%;height:auto}
 .menu kbd{margin-left:auto;font:11px Arial,sans-serif;color:#9b8b7e;border:1px solid #ddd3c8;border-radius:3px;padding:0 4px}
 .menu hr{border:0;border-top:1px solid #eee5db;margin:4px 0}
 .menu .mi{padding:6px 8px;color:#8a7a6e}
+.menu .fgrow{display:flex;align-items:center;gap:4px;padding:4px 8px}
+.menu .fgrow span{color:#6b4a36;margin-right:4px}
+.menu .fgrow button{width:auto;min-width:30px;justify-content:center;border:1px solid #ddd3c8;padding:4px 6px;font-weight:700}
+.menu .fgrow button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .modal{position:fixed;inset:0;background:rgba(20,14,10,.45);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
 .modal[hidden]{display:none}
 .card{background:#fffdf8;color:#1d1a17;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.3);padding:18px 20px;width:min(520px,100%);max-height:90vh;overflow:auto}
@@ -180,6 +184,12 @@ svg.sys{display:block;max-width:100%;height:auto}
       <select id="selVo" aria-label="この小節のカッコ（エンディング）">
         <option value="">カッコなし</option><option value="1">1番カッコ</option><option value="2">2番カッコ</option><option value="3">3番カッコ</option><option value="1,2">1.2.番カッコ</option><option value="2,3">2.3.番カッコ</option>
       </select>
+    </div>
+    <div class="grp">
+      <span class="lbl">表示</span>
+      <label title="フレット番号の右下に指番号（1〜4・T）を出す"><input type="checkbox" id="dFg">指番号</label>
+      <select id="dPick" aria-label="ピッキング記号" title="⊓V を手で付けていない音のピッキング記号"><option value="alt">ピッキング自動：オルタネイト</option><option value="beat">ピッキング自動：拍に合わせる</option><option value="off">ピッキング：手で付けた分だけ</option></select>
+      <button id="bFg" title="F キー：数字キーで指番号を付けていく">指番号入力（F）</button>
     </div>
     <div class="grp">
       <button id="bPlay" class="primary" title="Shift+Space">▶ 再生</button>
@@ -412,6 +422,11 @@ svg.sys{display:block;max-width:100%;height:auto}
     <kbd>Shift + S</kbd><span>ピックスクラッチ（列全体に付く。フレット番号は不要。空の位置でも入れられます）</span>
     <kbd>X G N</kbd><span>ブラッシング / ゴースト / ハーモニクス</span>
     <kbd>M A</kbd><span>パームミュート / アクセント（列全体）</span>
+    <kbd>D U</kbd><span>ダウン ⊓ / アップ V のピッキング記号（列全体）。手で付けた記号が自動の記号より優先され、オルタネイトはそこから数え直します</span>
+    <h3>指番号・ピッキング</h3>
+    <kbd>F</kbd><span>指番号の入力モード。1〜4＝人差し指〜小指、5＝親指（T）、0＝消す。押すと次の数字へ進みます（和音は上の弦から順に）。Enter で飛ばす、F か Esc で終了。右クリックでも付けられます</span>
+    <kbd>指番号</kbd><span>フレット番号の右下に青い数字で表示。チェックを外すと隠せます（PDFも同じ）</span>
+    <kbd>ピッキング自動</kbd><span>記号を付けていない音に薄い色で ⊓V を表示。オルタネイト＝音ごとに交互（1拍以上の休みの後はダウンから）。拍に合わせる＝拍の中の細かさに合わせて表拍ダウン・裏拍アップ（ストローク向き）。ハンマリング・プリング・スライド・タイ・スラーで鳴らす音とタッピングはピッキングしない扱いです</span>
     <h3>ツインギター</h3>
     <kbd>ツインギター</kbd><span>Gt.1とGt.2の2本で書く。それぞれ弦数・チューニングを変えられます（弦数・チューニングの欄は編集中のギターに効きます）</span>
     <kbd>Tab</kbd><span>編集するギターを切り替え（段をクリックしても切り替わります）</span>
@@ -446,7 +461,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.10.0';
 const APP_DATE = '2026-11-29';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -560,6 +575,7 @@ function newSong(){
   return {format:'easytab', version:1, id:uid(),
     info:{title:'無題', artist:'', tempo:120, capo:'', memo:''},
     strings:6, tuningId:'std6', tuning:[64,59,55,50,45,40], flat:false,
+    disp:{fg:true, pick:'alt'},
     measures:[{ts:[4,4], events:[]}]};
 }
 const evT = e => (DT[e.d] || 24) * (e.dot ? 1.5 : 1) * (e.t ? 2 / 3 : 1);
@@ -583,6 +599,7 @@ function normEv(e){
     if (!(ks >= 0 && ks < 7) || !nd || !Number.isFinite(+nd.f)) continue;
     ev.n[String(ks)] = {f: Math.max(0, Math.min(36, Math.round(+nd.f)))};
     if (Array.isArray(nd.m) && nd.m.length) ev.n[String(ks)].m = nd.m.filter(x => typeof x === 'string').slice(0, 8);
+    if (nd.fg >= 1 && nd.fg <= 5) ev.n[String(ks)].fg = nd.fg | 0;
   }
   if (e && Array.isArray(e.m) && e.m.length) ev.m = e.m.filter(x => typeof x === 'string').slice(0, 8);
   return ev;
@@ -626,6 +643,7 @@ function normalize(o){
     const g = o.gt2, st = g.strings === 7 ? 7 : 6;
     s.gt2 = {on: !!g.on, strings: st, tuning: normTun(g, st), tuningId: typeof g.tuningId === 'string' ? g.tuningId : 'custom', flat: !!g.flat, mute: ['none','1','2'].includes(g.mute) ? g.mute : 'none', view: g.view === 'single' ? 'single' : 'stack'};
   }
+  if (o.disp && typeof o.disp === 'object') s.disp = {fg: o.disp.fg !== false, pick: ['off','alt','beat'].includes(o.disp.pick) ? o.disp.pick : 'alt'};
   if (o.pdf && typeof o.pdf === 'object') s.pdf = {orient: o.pdf.orient === 'l' ? 'l' : 'p', perLine: Math.max(0, Math.min(16, o.pdf.perLine | 0)), lines: Math.max(0, Math.min(20, o.pdf.lines | 0))};
   if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   return s;
@@ -647,6 +665,59 @@ function nextOnString(song, seq, k, s){
 function lastFilled(song){
   const tw = song.gt2 && song.gt2.on, has = m => m.events.length || (tw && m.e2 && m.e2.length);
   let l = song.measures.length - 1; while (l > 0 && !has(song.measures[l])) l--; return l;
+}
+/* ---- fingering / picking ---- */
+const FG_TXT = ['', '1', '2', '3', '4', 'T'];
+const dispOf = song => Object.assign({fg: true, pick: 'alt'}, song.disp || {});
+/* picking directions for events that have no ⊓/V written by hand.
+   alt  : strict alternate picking (down after a rest of one beat or longer)
+   beat : by the grid of each beat (on the grid = down, between = up)
+   Notes reached by hammer-on / pull-off / slide / tie / slur, and tapped notes, are not picked. */
+function autoPick(song){
+  const mode = dispOf(song).pick, res = {};
+  if (mode === 'off') return res;
+  const {seq} = seqOf(song), legT = new Set(), n = song.strings;
+  seq.forEach((p, k) => {
+    const e = evAt(song, p);
+    for (const sk in e.n){
+      if (!(e.n[sk].m || []).some(x => ['h','p','sl','tie','slur'].includes(x))) continue;
+      const nk = nextOnString(song, seq, k, sk); if (nk != null) legT.add(nk + ':' + sk);
+    }
+  });
+  const picked = (e, k) => Object.keys(e.n).some(sk => +sk < n && !legT.has(k + ':' + sk) && !(e.n[sk].m || []).includes('tap'));
+  const manual = e => (e.m || []).find(x => x === 'dn' || x === 'up');
+  if (mode === 'alt'){
+    let dir = 'dn', rest = 0, mi0 = -1, bl = 48;
+    seq.forEach((p, k) => {
+      if (p[0] !== mi0){ mi0 = p[0]; bl = beatLenT(song.measures[mi0].ts); }
+      const e = evAt(song, p);
+      if (!hasN(e) || !picked(e, k)){ if (!sounding(e)){ rest += evT(e); if (rest >= bl - 0.01) dir = 'dn'; } return; }
+      rest = 0;
+      const mk = manual(e);
+      if (mk) dir = mk; else res[p[0] + ':' + p[1]] = dir;
+      dir = dir === 'dn' ? 'up' : 'dn';
+    });
+    return res;
+  }
+  // beat
+  const {idx} = seqOf(song);
+  song.measures.forEach((m, mi) => {
+    const bl = beatLenT(m.ts), st = []; let t = 0;
+    m.events.forEach(e => { st.push(t); t += evT(e); });
+    let prev = 'up';
+    m.events.forEach((e, ei) => {
+      const k = idx[mi + ':' + ei];
+      if (!hasN(e) || !picked(e, k)) return;
+      const mk = manual(e); if (mk){ prev = mk; return; }
+      const b = Math.floor(st[ei] / bl + 1e-6), b0 = b * bl;
+      let unit = bl;
+      m.events.forEach((x, xi) => { if (st[xi] >= b0 - 1e-6 && st[xi] < b0 + bl - 1e-6) unit = Math.min(unit, evT(x)); });
+      const q = (st[ei] - b0) / unit, qi = Math.round(q);
+      const dir = unit >= bl - 1e-6 ? 'dn' : Math.abs(q - qi) < 1e-3 ? (qi % 2 ? 'up' : 'dn') : (prev === 'dn' ? 'up' : 'dn');
+      res[mi + ':' + ei] = dir; prev = dir;
+    });
+  });
+  return res;
 }
 /* ---- twin guitar: a "view" of the document for part p (0 = Gt.1, 1 = Gt.2) ---- */
 const _mp = new WeakMap(), _unwrap = new WeakMap();
@@ -779,6 +850,7 @@ function render(song, o){
   for (const b of boxes){ if (c.length && (perLine ? c.length >= perLine : u + b.w > avail)){ systems.push(c); c = []; u = 0; } c.push(b); u += b.w; }
   if (c.length) systems.push(c);
   const {seq, idx} = seqOf(song);
+  const disp = dispOf(song), autoP = autoPick(song);
   const pos = {}, msys = {}, out = [];
   const sw = Math.max(1, fs * 0.08);
   systems.forEach((sys, si) => {
@@ -868,6 +940,7 @@ function render(song, o){
           const f2 = fs * (t.length > 3 ? .8 : .98);
           const outSc = tint && !mk.includes('x') && !tint.has((song.tuning[s] + nd.f) % 12);
           P.push(`<text x="${p.cx}" y="${y}" dy=".36em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${f2}" fill="${outSc ? '#d1452b' : '#111'}" stroke="${PAPER}" stroke-width="${fs * .38}" paint-order="stroke">${esc(t)}</text>`);
+          if (nd.fg && disp.fg) P.push(`<text x="${p.cx + t.length * f2 * .29 + fs * .04}" y="${y + fs * .58}" font-family="${FN_}" font-weight="800" font-size="${fs * .62}" fill="#2a62c9" stroke="${PAPER}" stroke-width="${fs * .2}" paint-order="stroke">${FG_TXT[nd.fg]}</text>`);
           const conn = mk.find(x => ['h','p','tie','slur','sl'].includes(x));
           if (conn){
             let nk = nextOnString(song, seq, k2, sk);
@@ -908,13 +981,15 @@ function render(song, o){
           }
         }
         const glyph = em.filter(x => ['acc','stac','dn','up'].includes(x));
+        const ap = autoP[b.mi + ':' + ei]; if (ap) glyph.push(ap);
         if (glyph.length){
           let gx = p.cx - (glyph.length - 1) * fs * .3 - (hasBend ? fs * .4 : 0);
           for (const g of glyph){
+            const gc = ap && g === ap && !em.includes(g) ? '#a3958a' : '#222';
             if (g === 'acc') P.push(`<path d="M${gx - fs * .3} ${r1 - fs * .32} L${gx + fs * .3} ${r1 - fs * .12} L${gx - fs * .3} ${r1 + fs * .08}" fill="none" stroke="#222" stroke-width="${fs * .08}"/>`);
             if (g === 'stac') P.push(`<circle cx="${gx}" cy="${r1}" r="${fs * .11}" fill="#222"/>`);
-            if (g === 'dn') P.push(`<path d="M${gx - fs * .25} ${r1 + fs * .12} V${r1 - fs * .3} H${gx + fs * .25} V${r1 + fs * .12}" fill="none" stroke="#222" stroke-width="${fs * .09}"/><rect x="${gx - fs * .25}" y="${r1 - fs * .36}" width="${fs * .5}" height="${fs * .12}" fill="#222"/>`);
-            if (g === 'up') P.push(`<path d="M${gx - fs * .2} ${r1 - fs * .32} L${gx} ${r1 + fs * .12} L${gx + fs * .2} ${r1 - fs * .32}" fill="none" stroke="#222" stroke-width="${fs * .08}"/>`);
+            if (g === 'dn') P.push(`<path d="M${gx - fs * .25} ${r1 + fs * .12} V${r1 - fs * .3} H${gx + fs * .25} V${r1 + fs * .12}" fill="none" stroke="${gc}" stroke-width="${fs * .09}"/><rect x="${gx - fs * .25}" y="${r1 - fs * .36}" width="${fs * .5}" height="${fs * .12}" fill="${gc}"/>`);
+            if (g === 'up') P.push(`<path d="M${gx - fs * .2} ${r1 - fs * .32} L${gx} ${r1 + fs * .12} L${gx + fs * .2} ${r1 - fs * .32}" fill="none" stroke="${gc}" stroke-width="${fs * .08}"/>`);
             gx += fs * .6;
           }
         }
@@ -1710,6 +1785,28 @@ function toggleEvMark(k){
   if (!e) return toast('音のある場所で使えます');
   snap(); e.m = toggleIn(e.m || [], k); if (!e.m.length) delete e.m; changed();
 }
+/* finger numbers: F で入力モード。1〜4＝人差し指〜小指、5＝親指(T)、0＝消す */
+let fgMode = false;
+function setFgMode(on){ fgMode = on; resetT(); pendMod = 0; $('#bFg').classList.toggle('on', on); if (on && !(curE() && curE().n[cur.s])) nextFgNote(true); renderEd(true); }
+function nextFgNote(includeCur){
+  const n = song.strings, ms = song.measures;
+  const e0 = curE();
+  if (e0){ for (let s = includeCur ? cur.s : cur.s + 1; s < n; s++) if (e0.n[s]){ cur.s = s; return true; } }
+  let mi = cur.mi, ei = cur.ei + 1;
+  while (mi < ms.length){
+    const evs = ms[mi].events;
+    for (; ei < evs.length; ei++){ const e = evs[ei]; for (let s = 0; s < n; s++) if (e.n[s]){ cur.mi = mi; cur.ei = ei; cur.s = s; return true; } }
+    mi++; ei = 0;
+  }
+  return false;
+}
+function setFinger(f){
+  const e = curE(), nd = e && e.n[cur.s]; if (!nd) return toast('数字のある場所で使えます');
+  snap(); if (f) nd.fg = f; else delete nd.fg;
+  if (fgMode && !nextFgNote(false)) toast('最後の音まで来ました');
+  changed();
+}
+function setDisp(k, v){ snap(); doc.disp = Object.assign(dispOf(doc), {[k]: v}); changed(); }
 /* render + status */
 function renderEd(scroll){
   const sheet = $('#sheet'), w = Math.max(360, sheet.clientWidth - 40);
@@ -1736,7 +1833,7 @@ function updStatus(){
   <span>小節 <b>${cur.mi + 1}</b> ・ ${m.ts[0]}/${m.ts[1]} ・ 埋まり <b style="color:${fill > m.ts[0] ? '#c0392b' : '#111'}">${fmt(fill)}</b> / ${m.ts[0]}</span>
   <span>この音：<b>${dn}</b></span>
   <span class="chip ${pendMod === 1 ? 'on' : ''}">付点</span><span class="chip ${pendMod === 2 ? 'on' : ''}">3連</span>
-  <span class="keys">/ 全　* 2分　+ 4分　Enter 8分　− 16分　Shift+− 32分　. 付点→3連　Space 前と同じ</span>`;
+  ${fgMode ? `<span class="chip on">指番号入力中</span><span>この数字の指：<b>${e && e.n[cur.s] && e.n[cur.s].fg ? FG_TXT[e.n[cur.s].fg] : '—'}</b></span><span class="keys">1〜4 人差し指〜小指　5 親指(T)　0 消す　Enter 飛ばす　F / Esc 終了</span>` : `<span class="keys">/ 全　* 2分　+ 4分　Enter 8分　− 16分　Shift+− 32分　. 付点→3連　Space 前と同じ</span>`}`;
 }
 function syncControls(){
   const a = document.activeElement;
@@ -1750,6 +1847,7 @@ function syncControls(){
   $('#selVo').value = cm.vo ? cm.vo.join(',') : '';
   fillTuningSel();
   $('#zoomV').textContent = Math.round(zoom / 1.3 * 100) + '%';
+  const dp = dispOf(doc); $('#dFg').checked = dp.fg; $('#dPick').value = dp.pick;
 }
 function fillTuningSel(){
   const sel = $('#selTuning');
@@ -1878,6 +1976,7 @@ $('#systems').addEventListener('contextmenu', ev => {
   cur = {mi: h.mi, ei: h.ei, s: h.s}; resetT(); clampCur(); renderEd(false);
   const e = curE(), nd = e && e.n[cur.s];
   let html = `<div class="mh">${cur.mi + 1}小節 ・ ${cur.s + 1}弦${nd ? ' ・ ' + nd.f + 'フレット' : ''}</div>`;
+  if (nd){ html += `<div class="fgrow"><span>指番号</span>${[1,2,3,4,5].map(f => `<button data-fg="${f}" class="${nd.fg === f ? 'on' : ''}">${FG_TXT[f]}</button>`).join('')}<button data-fg="0">なし</button></div><hr>`; }
   if (nd){ html += NOTE_MARKS.map(m => `<button data-nm="${m.k}" class="${(nd.m || []).includes(m.k) ? 'on' : ''}"><span class="ck"></span>${m.label}${m.key ? `<kbd>${m.key}</kbd>` : ''}</button>`).join('') + '<hr>'; }
   if (e){
     html += EV_MARKS.map(m => `<button data-em="${m.k}" class="${(e.m || []).includes(m.k) ? 'on' : ''}"><span class="ck"></span>${m.label}${m.key ? `<kbd>${m.key}</kbd>` : ''}</button>`).join('');
@@ -1890,14 +1989,19 @@ $('#systems').addEventListener('contextmenu', ev => {
 });
 menu.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
-  if (b.dataset.nm) toggleNoteMark(b.dataset.nm);
+  if (b.dataset.fg != null) setFinger(+b.dataset.fg);
+  else if (b.dataset.nm) toggleNoteMark(b.dataset.nm);
   else if (b.dataset.em) toggleEvMark(b.dataset.em);
   else if (b.dataset.act === 'del') delEvent();
   closeMenu();
 });
 document.addEventListener('mousedown', ev => { if (!menu.hidden && !menu.contains(ev.target)) closeMenu(); });
+$('#dFg').addEventListener('change', ev => setDisp('fg', ev.target.checked));
+$('#dPick').addEventListener('change', ev => { setDisp('pick', ev.target.value); ev.target.blur(); });
+$('#bFg').addEventListener('click', ev => { ev.target.blur(); setFgMode(!fgMode); });
 /* keyboard */
-const LETTER = {h:['n','h'], p:['n','p'], s:['n','sl'], b:['n','b'], v:['n','v'], t:['n','tie'], l:['n','slur'], x:['n','x'], g:['n','gh'], n:['n','harm'], m:['e','pm'], a:['e','acc']};
+let fgPass = false;
+const LETTER = {h:['n','h'], p:['n','p'], s:['n','sl'], b:['n','b'], v:['n','v'], t:['n','tie'], l:['n','slur'], x:['n','x'], g:['n','gh'], n:['n','harm'], m:['e','pm'], a:['e','acc'], d:['e','dn'], u:['e','up']};
 document.addEventListener('keydown', ev => {
   if (view !== 'ed') return;
   if (anyModal()){ if (ev.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.hidden = true); return; }
@@ -1927,6 +2031,17 @@ document.addEventListener('keydown', ev => {
     ev.preventDefault(); return;
   }
   if (ev.altKey) return;
+  if (fgMode){
+    if (/^[0-5]$/.test(k)) setFinger(+k);
+    else if (k === 'Enter'){ if (!nextFgNote(false)) toast('最後の音まで来ました'); renderEd(true); }
+    else if (k === 'Escape' || k.toLowerCase() === 'f') setFgMode(false);
+    else if (/^[6-9]$/.test(k) || ['/','*','+','-','_','=','.','Decimal',' ','Backspace','Insert'].includes(k)) {}
+    else if (k === 'Delete'){ setFinger(0); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Home' || k === 'End' || k === 'Tab' || k === '?' || k === 'F1' || LETTER[k.toLowerCase()] || (ev.shiftKey && (k === 'T' || k === 'S'))) fgPass = true;
+    if (!fgPass){ ev.preventDefault(); return; }
+    fgPass = false;
+  }
+  if (k.toLowerCase() === 'f' && !ev.shiftKey){ ev.preventDefault(); setFgMode(true); return; }
   if (/^[0-9]$/.test(k)) inputDigit(+k);
   else if (k === '/') commit(1);
   else if (k === '*') commit(2);
