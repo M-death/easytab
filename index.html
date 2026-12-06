@@ -487,7 +487,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -1178,9 +1178,13 @@ const HARM = {12:12, 7:19, 19:19, 5:24, 24:24, 4:28, 9:28, 16:28, 3:31};
 class Engine {
   constructor(){ this.ctx = null; this.cache = new Map(); this.tone = 'clean'; }
   init(){
-    if (!this.ctx){
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = this.ctx = new AC();
+    if (!this.ctx){ const AC = window.AudioContext || window.webkitAudioContext; this.setup(new AC()); }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  }
+  setup(ctx){   // ふだんの再生（AudioContext）と、音声ファイルの書き出し（OfflineAudioContext）で同じ音作りを使う
+    {
+      this.ctx = ctx;
       this.master = ctx.createGain(); this.master.gain.value = 0.85;
       const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
       this.master.connect(comp); comp.connect(ctx.destination);
@@ -1199,8 +1203,7 @@ class Engine {
       for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
       this.noise = nb;
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
-    return this.ctx;
+    return ctx;
   }
   toneIn(){ return this.tone === 'drive' ? this.driveIn : this.cleanIn; }
   buf(midi){
@@ -3205,6 +3208,32 @@ async function perfDir(pick){
   if (p !== 'granted') p = await d.requestPermission({mode: 'readwrite'});
   return p === 'granted' ? d : null;
 }
+/* EasyTab で鳴らしているのと同じ音を音声ファイル（WAV）にする。伴奏（ベース・ドラム）も入る。動きログと時間がそろう */
+async function renderSongWav(prog){
+  const views = twinOn(doc) ? [makeView(doc, part), makeView(doc, 1 - part)] : [song];
+  const tls = views.map((v, i) => buildTimeline(v, {from: 0, noAcc: i > 0}));
+  if (!tls[0].items.length) throw new Error('音符がありません');
+  const sr = 44100, total = Math.max(...tls.map(t => t.total)) + 2.5;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const off = new OAC(2, Math.ceil(total * sr), sr), e = new Engine(); e.tone = eng.tone; e.setup(off);
+  tls.forEach((tl, i) => {
+    const bus = off.createGain();
+    if (views.length > 1 && off.createStereoPanner){ const p = off.createStereoPanner(); p.pan.value = i === 0 ? -.45 : .45; bus.connect(p); p.connect(e.toneIn()); } else bus.connect(e.toneIn());
+    tl.items.forEach(it => it.notes.forEach(n => e.note(bus, it.t, n)));
+  });
+  const ab = off.createGain(); ab.connect(e.master);
+  for (const x of tls[0].extras){ if (x.kind === 'drum') e.drum(ab, x.t, x.inst, x.vel); else e.bassNote(ab, x.t, x.midi, x.dur, x.vel); }
+  prog && prog();
+  const buf = await off.startRendering();
+  const n = buf.length, ch = [buf.getChannelData(0), buf.getChannelData(1)], out = new DataView(new ArrayBuffer(44 + n * 4));
+  const wr = (o, t) => { for (let i = 0; i < t.length; i++) out.setUint8(o + i, t.charCodeAt(i)); };
+  wr(0, 'RIFF'); out.setUint32(4, 36 + n * 4, true); wr(8, 'WAVE'); wr(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true); out.setUint16(32, 4, true); out.setUint16(34, 16, true); wr(36, 'data'); out.setUint32(40, n * 4, true);
+  let pk = 0; for (let c = 0; c < 2; c++) for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(ch[c][i]));
+  const gain = pk > .98 ? .98 / pk : 1;
+  for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < 2; c++, o += 2){ const v = Math.max(-1, Math.min(1, ch[c][i] * gain)); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); }
+  return new Blob([out.buffer], {type: 'audio/wav'});
+}
 let S_busyPerf = false;
 async function exportPerfLog(quiet){
   if (S_busyPerf) return; S_busyPerf = true;
@@ -3214,8 +3243,20 @@ async function exportPerfLog(quiet){
     let log; try { log = await H3D.exportPerf(30, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; if (quiet) toast('動きログを書き出し中 ' + Math.round(p * 100) + '%'); }); }
     finally { H3D.endRender && H3D.endRender(); if (!wasOn) H3D.close(); }
     const text = JSON.stringify(log), name = perfName(), dir = await perfDir(false);
-    if (dir){ const fh = await dir.getFileHandle(name, {create: true}); const w = await fh.createWritable(); await w.write(text); await w.close(); toast('動きログを保存しました：' + dir.name + '/' + name + '（' + log.frames.length + 'フレーム）'); }
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('動きログを書き出しました（' + log.frames.length + 'フレーム）'); }
+    btn.textContent = '音を書き出し中…'; if (quiet) toast('音を書き出し中…');
+    let wav = null, wname = name.replace(/\.perf\.json$/, '.easytab.wav');
+    try { wav = await renderSongWav(); } catch (e){ console.warn(e); }
+    const okMsg = wav ? '（音：' + wname + '）' : '（音は書き出せませんでした）';
+    if (dir){
+      const put = async (nm, data) => { const fh = await dir.getFileHandle(nm, {create: true}); const w = await fh.createWritable(); await w.write(data); await w.close(); };
+      await put(name, text); if (wav) await put(wname, wav);
+      toast('動きログを保存しました：' + dir.name + '/' + name + '（' + log.frames.length + 'フレーム）' + okMsg);
+    }
+    else {
+      const dl = (nm, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nm; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+      dl(name, new Blob([text], {type: 'application/json'})); if (wav) setTimeout(() => dl(wname, wav), 400);
+      toast('動きログを書き出しました（' + log.frames.length + 'フレーム）' + okMsg);
+    }
   } catch (e){ toast('動きログを書き出せませんでした：' + e.message); }
   btn.textContent = lbl; S_busyPerf = false;
 }
@@ -3309,7 +3350,7 @@ updFileLabel();
 document.querySelectorAll('.ver').forEach(el => { el.textContent = 'v' + APP_VERSION; el.title = 'バージョン ' + APP_VERSION + '（' + APP_DATE + '）'; });
 document.querySelectorAll('.credit').forEach(el => el.insertAdjacentText('beforeend', '　・　v' + APP_VERSION));
 setView(startView);
-window.__et = {version: APP_VERSION, exportPerfLog: q => exportPerfLog(q), openHandle: async h => { try { const f = await h.getFile(), tx = await f.text(); loadSong(normalize(JSON.parse(tx)), h.name, h, JSON.parse(tx)); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
+window.__et = {version: APP_VERSION, exportPerfLog: q => exportPerfLog(q), renderSongWav, loadDoc: d => loadSong(normalize(d), 'G1.etab.json', null, d), openHandle: async h => { try { const f = await h.getFile(), tx = await f.text(); loadSong(normalize(JSON.parse(tx)), h.name, h, JSON.parse(tx)); } catch (e){ toast('読み込めませんでした：' + e.message); } }, get song(){ return song; }, render, buildTimeline, normalize, player, eng, exportPDF, get cur(){ return cur; }};
 }
 </script>
 
