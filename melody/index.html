@@ -137,6 +137,10 @@ svg.sys{display:block;max-width:100%;height:auto;cursor:text}
   <button id="cDet">コード判定…</button>
   <span class="csep"></span>
   <label style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="cTint" checked>スケール外を赤く</label>
+  <span class="csep"></span>
+  <span class="clbl" title="歌の口の形。3D（AVER Performer）の口の動きに使います">母音</span><span id="vBtns"></span>
+  <label style="display:inline-flex;gap:5px;align-items:center" title="母音を入れたら次の音へ進む"><input type="checkbox" id="vAdv" checked>次へ</label>
+  <button id="bMouth" title="母音の入った音を、3Dの口の動き用ファイル（曲名.mouth.json）に書き出す">👄 口の動き書き出し</button>
 </div>
 <main id="score" class="score"><div id="sheet" class="sheet"><div id="head" class="head"></div><div id="systems"></div><div class="credit">EasyMelody メロディメーカー ・ 作：エムデス（M-Death） ・ <a href="https://github.com/M-death/easytab">GitHub</a></div></div></main>
 <div id="kbWrap">
@@ -219,6 +223,10 @@ svg.sys{display:block;max-width:100%;height:auto;cursor:text}
     <kbd>Backspace</kbd><span>今の音を消す</span>
     <kbd>Ctrl + Z / Y</kbd><span>元に戻す / やり直し</span>
     <kbd>クリック</kbd><span>その音を「今の音」にする</span>
+    <h3>母音（歌の口の形）</h3>
+    <kbd>Shift + A I U E O N</kbd><span>今の音に あ い う え お ん を付ける（「次へ」がオンなら次の音へ進む）</span>
+    <kbd>Shift + −</kbd><span>今の音の母音を消す</span>
+    <kbd>👄 口の動き書き出し</kbd><span>母音の入った音を「曲名.mouth.json」に。AVER Performer で3Dの口がこの通りに動きます</span>
     <h3>コード・再生</h3>
     <kbd>C</kbd><span>カーソル位置にコードを置く</span>
     <kbd>Shift + Space</kbd><span>カーソル位置から再生 / 停止</span>
@@ -231,7 +239,7 @@ svg.sys{display:block;max-width:100%;height:auto;cursor:text}
 
 <script>
 {
-const APP_VERSION = '0.1.0', APP_DATE = '2026-12-01';
+const APP_VERSION = '0.2.0', APP_DATE = '2026-12-06';
 const $ = s => document.querySelector(s);
 const TPQ = 48, MINT = 6;
 const SN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
@@ -287,6 +295,8 @@ function diatonic(comp, flat){
 }
 
 /* ---------------- song model ---------------- */
+// 母音（口の形）：歌の口の動き用。3D の AVER の口をこれに合わせて動かす
+const VOW = {a:'あ', i:'い', u:'う', e:'え', o:'お', n:'ん'};
 function newSong(){
   return {format:'easymelody', version:1, id:uid(), info:{title:'無題のメロディ', artist:'', tempo:120, memo:''}, clef:'treble', flat:false,
     tsMap:[{m:0, ts:[4,4]}], notes:[], chords:[], comp:null};
@@ -299,7 +309,7 @@ function normalize(o){
   s.clef = ['treble','treble8','bass'].includes(o.clef) ? o.clef : 'treble'; s.flat = !!o.flat;
   s.tsMap = (Array.isArray(o.tsMap) ? o.tsMap : []).filter(x => x && Array.isArray(x.ts)).map(x => ({m: Math.max(0, x.m | 0), ts: [Math.max(1, Math.min(32, x.ts[0] | 0 || 4)), [2,4,8,16].includes(x.ts[1] | 0) ? x.ts[1] | 0 : 4]})).sort((a, b) => a.m - b.m);
   if (!s.tsMap.length || s.tsMap[0].m !== 0) s.tsMap.unshift({m:0, ts:[4,4]});
-  s.notes = o.notes.map(n => ({p: n && Number.isFinite(+n.p) && n.p !== null ? Math.max(12, Math.min(108, Math.round(+n.p))) : null, d: Math.max(MINT, Math.round((+(n && n.d) || 24) / MINT) * MINT)}));
+  s.notes = o.notes.map(n => { const r = {p: n && Number.isFinite(+n.p) && n.p !== null ? Math.max(12, Math.min(108, Math.round(+n.p))) : null, d: Math.max(MINT, Math.round((+(n && n.d) || 24) / MINT) * MINT)}; if (n && VOW[n.v] && r.p != null) r.v = n.v; return r; });
   s.chords = (Array.isArray(o.chords) ? o.chords : []).filter(c => c && typeof c.name === 'string' && Number.isFinite(+c.t)).map(c => ({t: Math.max(0, Math.round(+c.t)), name: c.name.trim().slice(0, 16)})).sort((a, b) => a.t - b.t);
   if (o.comp && SCALES.some(x => x.id === o.comp.scale)) s.comp = {root: ((o.comp.root | 0) % 12 + 12) % 12, scale: o.comp.scale};
   if (o.pdf && typeof o.pdf === 'object') s.pdf = {orient: o.pdf.orient === 'l' ? 'l' : 'p', perLine: o.pdf.perLine | 0, lines: o.pdf.lines | 0};
@@ -451,6 +461,7 @@ function render(song, o){
       if (sg.showAcc){ const g2 = sg.showAcc === 's' ? '♯' : sg.showAcc === 'f' ? '♭' : '♮'; P.push(`<text x="${sg.hx - sp * 1.25}" y="${y + sp * (sg.showAcc === 'f' ? .35 : .55)}" text-anchor="middle" font-family="${SYM}" font-size="${sp * 2}" fill="${fill}">${g2}</text>`); }
       const ty = typeOf(sg.base), hollow = ty === 'w' || ty === 'h';
       P.push(`<ellipse cx="${sg.hx}" cy="${y}" rx="${sp * .66}" ry="${sp * .47}" transform="rotate(-20 ${sg.hx} ${y})" fill="${hollow ? '#fff' : fill}" stroke="${fill}" stroke-width="${hollow ? sp * .16 : sp * .05}"/>`);
+      const nv = song.notes[sg.ni] && song.notes[sg.ni].v; if (nv && sg.first) P.push(`<text x="${sg.hx}" y="${bottom + sp * 6.8}" text-anchor="middle" font-family="${FNT}" font-weight="700" font-size="${sp * 1.5}" fill="${isCur ? '#2f6fde' : '#7b3fb0'}">${VOW[nv]}</text>`);
       if (sg.dot) P.push(`<circle cx="${sg.hx + sp * 1.05}" cy="${y - (sg.pos % 2 === 0 ? sp * .5 : 0)}" r="${sp * .17}" fill="${fill}"/>`);
       if (ty !== 'w'){
         const ro2 = runOf.get(sg), up = ro2 ? ro2.up : sg.pos < 4;
@@ -644,6 +655,23 @@ function setLen(d){ const n = curNote(); if (!n) return toast('先に音を入�
 function adjLen(delta){ const n = curNote(); if (!n) return toast('先に音を入れてください'); setLen(n.d + delta); }
 function transpose(delta){ const n = curNote(); if (!n || n.p == null) return toast('音符を選んでください'); snap(); n.p = Math.max(12, Math.min(108, n.p + delta)); changed(); eng.audition(n.p); }
 function delNote(){ if (!curNote()) return; snap(); song.notes.splice(cur - 1, 1); cur--; changed(); }
+const VKEY = {KeyA:'a', KeyI:'i', KeyU:'u', KeyE:'e', KeyO:'o', KeyN:'n', Minus:''};
+function setVowel(v){
+  const n = curNote(); if (!n) return toast('母音を付ける音を選んでください（音の右にカーソル）');
+  if (n.p == null) return toast('休符には母音を付けられません');
+  snap(); if (v) n.v = v; else delete n.v;
+  if ($('#vAdv').checked){ let k = cur; while (k < song.notes.length && song.notes[k].p == null) k++; if (k < song.notes.length) cur = k + 1; }
+  changed();
+}
+function exportMouth(){
+  const vs = song.notes.filter(n => n.v); if (!vs.length) return toast('まだ母音が入っていません（Shift + A I U E O N）');
+  const spt = 60 / song.info.tempo / 48, ev = []; let t = 0;
+  song.notes.forEach(n => { if (n.p != null && n.v) ev.push({t: +(t * spt).toFixed(4), dur: +(n.d * spt).toFixed(4), v: n.v, p: n.p}); t += n.d; });
+  const ms = measureList(song, totalT(song)).map(m => +(m.start * spt).toFixed(4));
+  const out = {format: 'easymelody-mouth', version: 1, title: song.info.title, tempo: song.info.tempo, measures: ms, events: ev};
+  const base = fileName ? fileName.replace(/\.emel\.json$/i, '').replace(/\.json$/i, '') : safeName(song.info.title);
+  saveBlob(base + '.mouth.json', new Blob([JSON.stringify(out)], {type: 'application/json'}));
+}
 function move(d){ cur = Math.max(0, Math.min(song.notes.length, cur + d)); const n = curNote(); if (n){ defLen = n.d; if (n.p != null) eng.audition(n.p); } renderAll(true); }
 const DUR_NAME = d => { const m = {192:'全音符',144:'付点2分',96:'2分',72:'付点4分',48:'4分',36:'付点8分',24:'8分',18:'付点16分',12:'16分',6:'32分'}; return m[d] || (d / 6) + '×32分'; };
 
@@ -728,6 +756,7 @@ document.addEventListener('keydown', ev => {
     else return; ev.preventDefault(); return;
   }
   if (ev.altKey || ev.repeat && PCMAP[code] != null) { if (ev.repeat) ev.preventDefault(); return; }
+  if (ev.shiftKey && VKEY[code] !== undefined){ setVowel(VKEY[code]); ev.preventDefault(); return; }
   if (PCMAP[code] != null && !ev.shiftKey){ const m = pcOct * 12 + PCMAP[code]; kbDown.add(m); addNote(m); setTimeout(() => { kbDown.delete(m); renderKb(); }, 160); }
   else if (code === 'KeyZ'){ pcOct = Math.max(2, pcOct - 1); renderKb(); syncCtl(); toast('PCキーの鍵盤：C' + (pcOct - 1) + 'から'); }
   else if (code === 'KeyX'){ pcOct = Math.min(8, pcOct + 1); renderKb(); syncCtl(); toast('PCキーの鍵盤：C' + (pcOct - 1) + 'から'); }
@@ -877,7 +906,7 @@ function exportMidi(){
   const ms = measureList(song, totalT(song)); let prevTs = null;
   for (const m of ms){ if (!prevTs || prevTs[0] !== m.ts[0] || prevTs[1] !== m.ts[1]) t0.push({t: m.start * K, o: 0, d: [0xff, 0x58, 4, m.ts[0], Math.log2(m.ts[1]), 24, 8]}); prevTs = m.ts; }
   t1.push({t: 0, o: 0, d: txt(0x03, 'Melody')});
-  let t = 0; song.notes.forEach(n => { if (n.p != null){ t1.push({t: t * K, o: 1, d: [0x90, n.p, 96]}); t1.push({t: (t + n.d) * K, o: 0, d: [0x80, n.p, 0]}); } t += n.d; });
+  let t = 0; song.notes.forEach(n => { if (n.p != null){ if (n.v) t1.push({t: t * K, o: 1, d: txt(0x05, VOW[n.v])}); t1.push({t: t * K, o: 1, d: [0x90, n.p, 96]}); t1.push({t: (t + n.d) * K, o: 0, d: [0x80, n.p, 0]}); } t += n.d; });
   const end = t;
   if (song.chords.length){
     t2.push({t: 0, o: 0, d: txt(0x03, 'Chords')});
@@ -890,6 +919,9 @@ function exportMidi(){
   saveBlob(safeName(song.info.title) + '.mid', new Blob([bytes], {type: 'audio/midi'}));
 }
 $('#bMidi').onclick = exportMidi;
+$('#vBtns').innerHTML = Object.entries(VOW).map(([k, c]) => `<button data-v="${k}" title="Shift+${k.toUpperCase()}">${c}</button>`).join('') + '<button data-v="" title="Shift+−（母音を消す）">×</button>';
+$('#vBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ b.blur(); setVowel(b.dataset.v); } });
+$('#bMouth').onclick = () => { $('#bMouth').blur(); exportMouth(); };
 
 /* ---------------- PDF ---------------- */
 let jsPdfP;
