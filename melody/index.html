@@ -239,7 +239,7 @@ svg.sys{display:block;max-width:100%;height:auto;cursor:text}
 
 <script>
 {
-const APP_VERSION = '0.2.0', APP_DATE = '2026-12-06';
+const APP_VERSION = '0.2.1', APP_DATE = '2026-12-07';
 const $ = s => document.querySelector(s);
 const TPQ = 48, MINT = 6;
 const SN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
@@ -400,7 +400,7 @@ function render(song, o){
   const topA = sp * 9, staffH = sp * 4, botA = sp * 8, sysH = topA + staffH + botA;
   const pos = {}, out = [], msys = {}, segX = new Map();
   let endPos = null, kAcc = 0, kN = 0;
-  const FNT = 'Arial,Helvetica,sans-serif', SYM = '"Segoe UI Symbol","Noto Music","Apple Symbols","Bravura",serif';
+  const FNT = 'Arial,Helvetica,sans-serif', SYM = "'Segoe UI Symbol','Noto Music','Apple Symbols','Bravura',serif";
   const tint = o.scale || null;
   systems.forEach((sys, si) => {
     const used = sys.reduce((a, b) => a + b.w, 0), last = si === systems.length - 1;
