@@ -253,7 +253,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <select id="h3View" aria-label="視点"><option value="tab">TAB向き（1弦が上）</option><option value="player">弾く人の目線</option><option value="front">客席から</option><option value="side">ネックの断面（握り方）</option></select>
       <select id="h3Size" aria-label="大きさ"><option value="220">小</option><option value="320" selected>中</option><option value="460">大</option></select>
       <span class="h3hint">ドラッグで回転・ホイールで拡大　指先の色：<i style="color:#2f6fde">1</i> <i style="color:#2e9b57">2</i> <i style="color:#e08a1e">3</i> <i style="color:#d1452b">4</i> <i style="color:#8a4fd1">T</i>　停止中はカーソルの音、再生中は演奏に合わせて動きます</span>
-      <button id="h3Perf" title="Blender（AVER Performer）で演奏動画を作るための、手の動きのログ（曲データ入り）を書き出します">🎬 動きログ</button><button id="h3PerfDir" title="動きログを置くフォルダを選び直す（AVER Performer の logs など）">📁</button><label class="h3auto" title="上書き保存・名前を付けて保存のたびに、動きログも自動で書き出します（3D表示を開いていなくても可）"><input type="checkbox" id="h3Auto"> 保存時に更新</label>
+      <button id="h3Perf" title="Blender（AVER Performer）で演奏動画を作るための、手の動きのログ（曲データ入り）と音を書き出します。再生の「速度」がそのまま反映されます（100%以外はファイル名に _80% のように付きます）">🎬 動きログ</button><button id="h3PerfDir" title="動きログを置くフォルダを選び直す（AVER Performer の logs など）">📁</button><label class="h3auto" title="上書き保存・名前を付けて保存のたびに、動きログも自動で書き出します（3D表示を開いていなくても可）"><input type="checkbox" id="h3Auto"> 保存時に更新</label>
       <button id="h3Close" aria-label="閉じる">×</button>
     </div>
     <div id="h3dBox"></div>
@@ -496,7 +496,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -3176,9 +3176,10 @@ const H3D = (() => {
     debug(){ if (!st || !st.model) return null; const L = st.model.L, w = o => o.getWorldPosition(new T.Vector3()).toArray().map(v => +v.toFixed(3)); const r = {g: L.g.position.toArray().map(v => +v.toFixed(3))}; for (const k of ['index','middle','pinky','thumb']) r[k] = [w(L.ch[k][0].b), w(L.ch[k][1].b), tipOf(L, k).toArray().map(v => +v.toFixed(3))]; let wr = null; L.g.traverse(o => { if (o.isBone && /^hand/.test(o.name)) wr = o; }); r.wrist = wr && w(wr); return r; },
     makePlan,
     /* motion log for offline rendering in Blender (AVER Performer): fingertip targets, pick position, hand position per frame */
-    async exportPerf(fps, prog){
+    async exportPerf(fps, prog, speed){
       if (!st) throw new Error('3D表示を開いてください');
-      const tlo = buildTimeline(song, {from: 0, noAcc: true}), items = tlo.items;
+      speed = speed || 1;
+      const tlo = buildTimeline(song, {from: 0, noAcc: true, speed}), items = tlo.items;
       if (!items.length) throw new Error('音符がありません');
       const end = items.reduce((m, it) => Math.max(m, it.t + it.dur), 0) + 1;
       const mt = {}; for (const it of items) if (mt[it.mi] == null || it.t < mt[it.mi]) mt[it.mi] = it.t;
@@ -3196,7 +3197,7 @@ const H3D = (() => {
       st.ov = null; st.noDraw = false;
       const d = JSON.parse(JSON.stringify(doc));
       return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, exportedAt: new Date().toISOString(), songFile: fileName || '', songHash: await songHash(d), diskHash: !dirty && diskRaw ? await songHash(diskRaw) : null, song: d,
-        title: song.info.title || '', tempo: song.info.tempo, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
+        title: song.info.title || '', tempo: song.info.tempo, speed, playTempo: Math.round(song.info.tempo * speed * 100) / 100, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
         layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap',
         measures: Object.keys(mt).map(k => ({mi: +k, t: r3(mt[k]), ts: (song.measures[k] && song.measures[k].ts) || [4, 4]})).sort((a, b) => a.t - b.t),
         notes: items.filter(it => it.notes.length).map(it => ({t: r3(it.t), dur: r3(it.dur), mi: it.mi, n: it.notes.map(n => [n.s, n.f, n.midi])})),
@@ -3223,7 +3224,7 @@ async function songHash(d){
   try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonJSON(d))); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   catch (e){ return ''; }
 }
-function perfName(){ const base = fileName ? fileName.replace(/\.etab\.json$/i, '').replace(/\.json$/i, '') : safeName(song.info.title); return base + '.perf.json'; }
+function perfName(speed){ const base = fileName ? fileName.replace(/\.etab\.json$/i, '').replace(/\.json$/i, '') : safeName(song.info.title); return base + (speed && speed !== 1 ? '_' + Math.round(speed * 100) + '%' : '') + '.perf.json'; }
 async function perfDir(pick){
   if (!FS_OK || !window.showDirectoryPicker) return null;
   let d = pick ? null : await kvGet('perfDir');
@@ -3237,9 +3238,9 @@ async function perfDir(pick){
   return p === 'granted' ? d : null;
 }
 /* EasyTab で鳴らしているのと同じ音を音声ファイル（WAV）にする。伴奏（ベース・ドラム）も入る。動きログと時間がそろう */
-async function renderSongWav(prog){
+async function renderSongWav(prog, speed){
   const views = twinOn(doc) ? [makeView(doc, part), makeView(doc, 1 - part)] : [song];
-  const tls = views.map((v, i) => buildTimeline(v, {from: 0, noAcc: i > 0}));
+  const tls = views.map((v, i) => buildTimeline(v, {from: 0, noAcc: i > 0, speed: speed || 1}));
   if (!tls[0].items.length) throw new Error('音符がありません');
   const sr = 44100, total = Math.max(...tls.map(t => t.total)) + 2.5;
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -3266,24 +3267,25 @@ let S_busyPerf = false;
 async function exportPerfLog(quiet){
   if (S_busyPerf) return; S_busyPerf = true;
   const btn = $('#h3Perf'), lbl = '🎬 動きログ', wasOn = H3D.on;
+  const speed = Math.max(.25, Math.min(1.5, (+$('#speed').value || 100) / 100)), spTxt = speed !== 1 ? '・速度' + Math.round(speed * 100) + '%' : '';
   try {
     if (!wasOn) await H3D.open($('#h3dBox'));   // 3D表示を閉じていても計算だけする（画面には出さない）
-    let log; try { log = await H3D.exportPerf(30, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; if (quiet) toast('動きログを書き出し中 ' + Math.round(p * 100) + '%'); }); }
+    let log; try { log = await H3D.exportPerf(30, p => { btn.textContent = '書き出し中 ' + Math.round(p * 100) + '%'; if (quiet) toast('動きログを書き出し中 ' + Math.round(p * 100) + '%'); }, speed); }
     finally { H3D.endRender && H3D.endRender(); if (!wasOn) H3D.close(); }
-    const text = JSON.stringify(log), name = perfName(), dir = await perfDir(false);
+    const text = JSON.stringify(log), name = perfName(speed), dir = await perfDir(false);
     btn.textContent = '音を書き出し中…'; if (quiet) toast('音を書き出し中…');
     let wav = null, wname = name.replace(/\.perf\.json$/, '.easytab.wav');
-    try { wav = await renderSongWav(); } catch (e){ console.warn(e); }
+    try { wav = await renderSongWav(null, speed); } catch (e){ console.warn(e); }
     const okMsg = wav ? '（音：' + wname + '）' : '（音は書き出せませんでした）';
     if (dir){
       const put = async (nm, data) => { const fh = await dir.getFileHandle(nm, {create: true}); const w = await fh.createWritable(); await w.write(data); await w.close(); };
       await put(name, text); if (wav) await put(wname, wav);
-      toast('動きログを保存しました：' + dir.name + '/' + name + '（' + log.frames.length + 'フレーム）' + okMsg);
+      toast('動きログを保存しました：' + dir.name + '/' + name + '（' + log.frames.length + 'フレーム' + spTxt + '）' + okMsg);
     }
     else {
       const dl = (nm, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nm; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
       dl(name, new Blob([text], {type: 'application/json'})); if (wav) setTimeout(() => dl(wname, wav), 400);
-      toast('動きログを書き出しました（' + log.frames.length + 'フレーム）' + okMsg);
+      toast('動きログを書き出しました（' + log.frames.length + 'フレーム' + spTxt + '）' + okMsg);
     }
   } catch (e){ toast('動きログを書き出せませんでした：' + e.message); }
   btn.textContent = lbl; S_busyPerf = false;
