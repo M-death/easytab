@@ -496,7 +496,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2727,6 +2727,68 @@ const H3D = (() => {
     });
     return loading;
   }
+  /* ---- chord fingering: every way to put fingers 1-4 on the fretted notes, checked like a guitarist would ----
+     - one finger per fret area, fingers in fret order, limited stretch
+     - one finger on several strings = barre: index anywhere; ring / pinky over up to 4 strings (A-shape); middle over 2
+     - a barre cannot cross an open string or a note on a lower fret */
+  function chordCands(lh, all){
+    const N = lh.length, A = new Array(N), out = [];
+    if (N > 7) return out;
+    const rec = i => {
+      if (i === N){ const c = chordEval(lh, all, A); if (c) out.push(c); return; }
+      const fx = lh[i].fg; if (fx >= 1 && fx <= 5){ A[i] = fx; rec(i + 1); return; }
+      for (let f = 1; f <= 4; f++){ A[i] = f; rec(i + 1); }
+    };
+    rec(0); out.sort((a, b) => a.cost - b.cost);
+    return out.slice(0, 12);
+  }
+  function chordEval(lh, all, A){
+    const by = {}; lh.forEach((x, i) => { (by[A[i]] = by[A[i]] || []).push(x); });
+    let cost = 0; const fr = {}, thick = {};
+    for (const fk in by){
+      const f = +fk, L = by[f], fret = L[0].f;
+      if (L.some(x => x.f !== fret)) return null;
+      fr[f] = fret; thick[f] = Math.max(...L.map(x => x.s));
+      if (L.length > 1){
+        if (f === 5) return null;
+        const lo = Math.min(...L.map(x => x.s)), hi = thick[f], span = hi - lo;
+        if (f === 1) cost += .9 + span * .06 + (span <= 2 ? .5 : 0);
+        else if (f === 3 || f === 4){ if (span > 3) return null; cost += 1.5; }
+        else { if (span > 1) return null; cost += 3; }
+        for (const y of all){ if (y.s < lo || y.s > hi || L.includes(y) || y.tap) continue; if (y.f === 0 && !y.mute) return null; if (y.f > 0 && y.f < fret) return null; }
+      }
+    }
+    const fs = Object.keys(fr).map(Number).filter(f => f <= 4).sort((a, b) => a - b);
+    for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++){
+      const a = fs[i], b = fs[j], d = fr[b] - fr[a];
+      if (d < 0) return null;
+      if (d > (b - a) + (fr[a] >= 9 ? 2 : 1)) return null;
+      if (d === 0 && thick[a] < thick[b]) cost += .8;    // on the same fret the lower finger usually takes the thicker string
+      if (d === 0 && by[a].length === 1 && by[b].length === 1 && Math.abs(thick[a] - thick[b]) >= 3){
+        const lo = Math.min(thick[a], thick[b]), hi = Math.max(thick[a], thick[b]);
+        let between = true; for (let s2 = lo + 1; s2 < hi; s2++){ const y = all.find(z => z.s === s2); if (!y || !(y.f > fr[a])) between = false; }
+        if (between) cost += 1.2;                         // the same fret on both sides of higher notes: that is a barre
+      }
+    }
+    if (fr[1] != null && lh.some((x, i) => A[i] !== 5 && x.f < fr[1])) return null;
+    let a = fr[1] != null ? fr[1] : Math.min(...fs.map(f => fr[f] - f + 1));
+    a = Math.max(1, a || 1);
+    for (const f of fs) cost += Math.abs(fr[f] - (a + f - 1)) * .25;
+    if (fr[4] != null) cost += .3;
+    if (fr[1] == null) cost += .7;
+    cost += fs.length * .05;
+    return {A: A.slice(), cost, a, pos: fs.map(f => [f, thick[f], fr[f]])};
+  }
+  function chordMove(P, C){
+    let c = Math.abs(C.a - P.a) * .45;
+    for (const [f, s, fret] of C.pos){
+      const q = P.pos.find(x => x[0] === f); if (!q) continue;
+      if (q[1] === s && q[2] === fret) c -= .5;                  // the finger stays (guide finger)
+      else if (q[1] === s) c += .1 + Math.abs(q[2] - fret) * .1;  // slides along the same string
+      else c += Math.abs(q[2] - fret) * .12 + Math.abs(q[1] - s) * .08;
+    }
+    return c;
+  }
   /* ---- performance plan: finger / hand position / pick per event (keyed "mi:ei") ---- */
   function makePlan(song){
     const n = song.strings, {seq} = seqOf(song), plan = {}, legT = new Set(), links = [];
@@ -2742,16 +2804,54 @@ const H3D = (() => {
     });
     const ap = autoPick(song);
     let anchor = 0;
-    seq.forEach((p, k) => {
-      const e = evAt(song, p), key = p[0] + ':' + p[1];
-      const notes = [];
+    // pass 1: notes of every event
+    const NS = seq.map((p, k) => {
+      const e = evAt(song, p), notes = [];
       for (const sk in e.n){
         const s = +sk; if (s >= n) continue;
         const nd = e.n[sk], mk = nd.m || [];
         notes.push({s, f: nd.f, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk), bend: ['b', 'b2', 'br'].find(x => mk.includes(x)) || null});
       }
+      return notes;
+    });
+    // pass 2: chords (2+ fretted notes) get their fingering from chord shapes, chosen over the whole song
+    // so that chord changes move the hand as little as possible (fingers that can stay, stay)
+    const CK = [], cache = new Map();
+    NS.forEach((notes, k) => {
+      const lh = notes.filter(x => !x.tap && x.f > 0); if (lh.length < 2) return;
+      const key = notes.map(x => x.s + ':' + x.f + ':' + (x.tap ? 't' : x.fg)).sort().join('|');
+      if (!cache.has(key)) cache.set(key, chordCands(lh, notes));
+      const cands = cache.get(key); if (cands.length) CK.push({k, lh, cands});
+    });
+    if (CK.length){
+      let prev = null;
+      for (const c of CK){
+        c.best = c.cands.map(() => ({cost: 0, from: -1}));
+        c.cands.forEach((C, j) => {
+          if (!prev){ c.best[j] = {cost: C.cost, from: -1}; return; }
+          const w = c.k - prev.k <= 4 ? 1 : .35;
+          let b = Infinity, from = -1;
+          prev.cands.forEach((P, i) => { const v = prev.best[i].cost + w * chordMove(P, C); if (v < b){ b = v; from = i; } });
+          c.best[j] = {cost: b + C.cost, from};
+        });
+        prev = c;
+      }
+      let j = CK[CK.length - 1].best.reduce((m, x, i, a) => x.cost < a[m].cost ? i : m, 0);
+      for (let i = CK.length - 1; i >= 0; i--){ const c = CK[i]; c.pick = c.cands[j]; j = c.best[j].from; if (j < 0) j = 0; }
+    }
+    const chordPick = new Map(CK.map(c => [c.k, c]));
+    seq.forEach((p, k) => {
+      const e = evAt(song, p), key = p[0] + ':' + p[1];
+      const notes = NS[k];
       const lh = notes.filter(x => !x.tap && x.f > 0);
-      if (lh.length){
+      const cp = chordPick.get(k);
+      if (cp){
+        cp.lh.forEach((x, i) => { x.fg = cp.pick.A[i]; });
+        anchor = cp.pick.a;
+        const cnt = {}; for (const x of lh) cnt[x.fg] = (cnt[x.fg] || 0) + 1;
+        for (const x of lh) if (cnt[x.fg] > 1) x.barre = true;
+      }
+      else if (lh.length){
         if (!anchor){ anchor = Math.max(1, Math.min(...lh.map(x => x.f))); }
         const fixed = lh.find(x => x.fg >= 1 && x.fg <= 4);
         if (fixed) anchor = Math.max(1, fixed.f - fixed.fg + 1);
@@ -2773,6 +2873,7 @@ const H3D = (() => {
           if (up){ x.fg = up; used.add(up); }   // otherwise the same finger lies across (barre)
         }
       }
+      if (!cp && lh.length > 1){ const cnt = {}; for (const x of lh) cnt[x.fg] = (cnt[x.fg] || 0) + 1; for (const x of lh) if (cnt[x.fg] > 1 && x.fg <= 4) x.barre = true; }
       for (const x of notes) if (x.tap && !(x.fg >= 6)) x.fg = 7;
       const em = e.m || [], man = em.find(x => x === 'dn' || x === 'up');
       const pk = notes.filter(x => !x.tap && !x.leg).map(x => x.s);
@@ -3017,7 +3118,20 @@ const H3D = (() => {
     const H = st.hand, xC = (slotX(1) + slotX(4)) / 2, zEdge = edgeZ(n, xC);
     // targets per finger
     const tgt = {};
-    const press = (p, active) => { if (!p) return; for (const x of [...p.notes].sort((a, b) => b.s - a.s)){ if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue; const px = pressX(x.f), y = x.mute ? .009 : .0042; tgt[f] = {p: new T.Vector3(px, f === 5 ? .0042 : y, strZ(n, x.s, px) + (f === 5 ? .002 : 0)), on: active}; } };
+    const press = (p, active) => {
+      if (!p) return;
+      const mine = [];
+      for (const x of [...p.notes].sort((a, b) => b.s - a.s)){
+        if (x.tap || x.f <= 0) continue; const f = x.fg >= 1 && x.fg <= 5 ? x.fg : 0; if (!f || tgt[f]) continue;
+        const px = pressX(x.f), y = x.mute ? .009 : .0042;
+        let z = strZ(n, x.s, px) + (f === 5 ? .002 : 0), yy = f === 5 ? .0042 : y;
+        if (x.barre){ const full = x.s >= n - 1; z = full ? edgeZ(n, px) + .006 : z + .0035; yy = .0036; }   // barre: the finger lies flat across the strings
+        tgt[f] = {p: new T.Vector3(px, yy, z), on: active, barre: !!x.barre, fret: x.f}; mine.push(f);
+      }
+      // several fingers on the same fret: the higher finger sits at the fret wire, the others line up just behind it
+      const byF = {}; for (const f of mine) if (f <= 4 && !tgt[f].barre) (byF[tgt[f].fret] = byF[tgt[f].fret] || []).push(f);
+      for (const fret in byF){ const L = byF[fret].sort((a, b) => b - a); if (L.length < 2) continue; const w = fretX(+fret) - fretX(+fret - 1); L.forEach((f, i) => { tgt[f].p.x -= w * .2 * i; }); }
+    };
     if (sounding) press(curP, true);
     // bends (choking): the finger pushes the string across (1st-3rd strings toward the 6th, lower strings toward the floor);
     // the fingers behind it on the same string help push
@@ -3190,7 +3304,8 @@ const H3D = (() => {
         const H = st.hand, L = st.lastT || {}, row = [];
         for (let f = 1; f <= 5; f++){ const p = H.f[f].pos; row.push(r3(p.x), r3(p.y), r3(p.z)); }
         let on = 0; if (L.tgt) for (let f = 1; f <= 5; f++) if (L.tgt[f] && L.tgt[f].on) on |= 1 << f;
-        const R = st.rh.pos; row.push(on, r3(L.xC || 0), r3(R.x), r3(R.y), r3(R.z), L.tap ? 1 : 0);
+        let bm = 0; if (L.tgt) for (let f = 1; f <= 4; f++) if (L.tgt[f] && L.tgt[f].on && L.tgt[f].barre) bm |= 1 << f;
+        const R = st.rh.pos; row.push(on, r3(L.xC || 0), r3(R.x), r3(R.y), r3(R.z), L.tap ? 1 : 0, bm);
         frames.push(row);
         if (i % 120 === 0){ if (prog) prog(i / N); await new Promise(res => setTimeout(res, 0)); }
       }
@@ -3198,7 +3313,7 @@ const H3D = (() => {
       const d = JSON.parse(JSON.stringify(doc));
       return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, exportedAt: new Date().toISOString(), songFile: fileName || '', songHash: await songHash(d), diskHash: !dirty && diskRaw ? await songHash(diskRaw) : null, song: d,
         title: song.info.title || '', tempo: song.info.tempo, speed, playTempo: Math.round(song.info.tempo * speed * 100) / 100, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
-        layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap',
+        layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap,barreMask',
         measures: Object.keys(mt).map(k => ({mi: +k, t: r3(mt[k]), ts: (song.measures[k] && song.measures[k].ts) || [4, 4]})).sort((a, b) => a.t - b.t),
         notes: items.filter(it => it.notes.length).map(it => ({t: r3(it.t), dur: r3(it.dur), mi: it.mi, n: it.notes.map(n => [n.s, n.f, n.midi])})),
         frames};
