@@ -496,7 +496,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.25.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -536,6 +536,7 @@ const NOTE_MARKS = [
   {k:'x', label:'ブラッシング（×）', key:'X'},
   {k:'gh', label:'ゴーストノート（ ）', key:'G'},
   {k:'tap', label:'タッピング（T）', key:'⇧T'},
+  {k:'lt', label:'左手タッピング（Ⓣ・ピッキングなし）'},
   {k:'harm', label:'ハーモニクス〈 〉', key:'N'},
 ];
 const EV_MARKS = [
@@ -724,7 +725,7 @@ function autoPick(song){
       const nk = nextOnString(song, seq, k, sk); if (nk != null) legT.add(nk + ':' + sk);
     }
   });
-  const picked = (e, k) => Object.keys(e.n).some(sk => +sk < n && !legT.has(k + ':' + sk) && !(e.n[sk].m || []).includes('tap'));
+  const picked = (e, k) => Object.keys(e.n).some(sk => +sk < n && !legT.has(k + ':' + sk) && !(e.n[sk].m || []).some(x => x === 'tap' || x === 'lt'));
   const manual = e => (e.m || []).find(x => x === 'dn' || x === 'up');
   if (mode === 'alt'){
     let dir = 'dn', rest = 0, mi0 = -1, bl = 48;
@@ -1025,6 +1026,7 @@ function render(song, o){
             }
           }
           if (mk.includes('tap')) P.push(`<text x="${p.cx}" y="${y - fs * .78}" text-anchor="middle" font-family="${FN_}" font-weight="800" font-size="${fs * .58}" fill="#333" stroke="${PAPER}" stroke-width="${fs * .22}" paint-order="stroke">T</text>`);
+          if (mk.includes('lt')) P.push(`<circle cx="${p.cx}" cy="${y - fs * .98}" r="${fs * .36}" fill="${PAPER}" stroke="#333" stroke-width="${fs * .06}"/><text x="${p.cx}" y="${y - fs * .78}" text-anchor="middle" font-family="${FN_}" font-weight="800" font-size="${fs * .5}" fill="#333">T</text>`);
           if (mk.includes('v')){
             const vx0 = p.cx - fs * .45, vx1 = p.cx + Math.max(fs * .7, p.w * .45), step = fs * .2;
             let d = `M${vx0} ${r2}`, up = true;
@@ -1384,6 +1386,7 @@ function buildTimeline(song, o){
         }
         pendTie[s] = null;
         const nt = {s, f: nd.f, midi: pitchOf(song, s, nd.f), open: tunE(song, s), t: it.t, dur: it.dur, mk, em};
+        if (mk.includes('lt')) nt.legato = true;   // left-hand tap: no pick
         const pv = lastOn[s];
         if (pv && Math.abs(pv.t + pv.dur - it.t) < 1e-6){
           if (pv.mk.some(x => x === 'h' || x === 'p' || x === 'slur' || x === 'sl')) nt.legato = true;
@@ -2833,7 +2836,7 @@ const H3D = (() => {
       for (const sk in e.n){
         const s = +sk; if (s >= n) continue;
         const nd = e.n[sk], mk = nd.m || [];
-        notes.push({s, f: relF(song, nd.f) > 0 ? relF(song, nd.f) + CP : 0, cap: CP, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk), bend: ['b', 'b2', 'br'].find(x => mk.includes(x)) || null});
+        notes.push({s, f: relF(song, nd.f) > 0 ? relF(song, nd.f) + CP : 0, cap: CP, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk) || mk.includes('lt'), bend: ['b', 'b2', 'br'].find(x => mk.includes(x)) || null});
       }
       return notes;
     });

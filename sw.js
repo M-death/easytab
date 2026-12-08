@@ -1,4 +1,4 @@
-const CACHE = 'easytab-v1.24.0';
+const CACHE = 'easytab-v1.25.0';
 const CORE = ['./', './index.html', './manifest.webmanifest', './models/hand_R.glb', './vendor/GLTFLoader.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 const EXTRA = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
 self.addEventListener('install', e => {
