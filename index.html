@@ -496,7 +496,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -1237,7 +1237,8 @@ class Engine {
   }
   note(bus, when, nt){
     const ctx = this.ctx, mk = nt.mk || [], em = nt.em || [];
-    const dur = Math.max(.04, em.includes('stac') ? nt.dur * .45 : nt.dur);
+    if (nt.st) when += nt.st;
+    const dur = Math.max(.04, (em.includes('stac') ? nt.dur * .45 : nt.dur) - (nt.st || 0));
     const end = when + dur;
     if (nt.scr){
       const src = ctx.createBufferSource(); src.buffer = this.noiseLong();
@@ -1365,7 +1366,7 @@ function buildTimeline(song, o){
     for (let bt = 0; bt < m.ts[0]; bt++) clicks.push({t: tm(bt * unit), acc: bt === 0});
     let t = 0;
     m.events.forEach((e, ei) => {
-      const et = evT(e), it = {t: tm(t), dur: tm(t + et) - tm(t), mi, ei, notes: []}, em = e.m || [];
+      const et = evT(e), it = {t: tm(t), dur: tm(t + et) - tm(t), mi, ei, notes: [], unit: (et < 24 ? 12 : 24) * ls(t)}, em = e.m || [];
       for (const sk in e.n){
         const s = +sk; if (s >= song.strings) continue;
         const nd = e.n[sk], mk = nd.m || [];
@@ -1416,6 +1417,18 @@ function buildTimeline(song, o){
     tick += len;
   }
   items.forEach(it => it.notes.forEach(n => { if (n.mk.includes('sl') && n.slideTo == null) n.slideOut = true; }));
+  // strumming: 3 or more picked strings sound one after another (down = thick -> thin, up = thin -> thick)
+  const apS = autoPick(song);
+  for (const it of items){
+    const ps = it.notes.filter(n => n.s >= 0 && !n.legato && !n.mk.includes('tap'));
+    if (ps.length < 3) continue;
+    const em = (song.measures[it.mi].events[it.ei] || {}).m || [];
+    const dir = em.includes('up') ? 'up' : em.includes('dn') ? 'dn' : (apS[it.mi + ':' + it.ei] || 'dn');
+    ps.sort((a, b) => dir === 'dn' ? b.s - a.s : a.s - b.s);
+    const gap = Math.min(.012, it.dur * .3 / (ps.length - 1));
+    ps.forEach((n, i) => { n.st = i * gap; });
+    it.strum = dir;
+  }
   extras.sort((a, b) => a.t - b.t);
   return {items, clicks, extras, total: mt0, spt, firstTs: song.measures[list[0]].ts, from: list[0]};
 }
@@ -2877,7 +2890,7 @@ const H3D = (() => {
       for (const x of notes) if (x.tap && !(x.fg >= 6)) x.fg = 7;
       const em = e.m || [], man = em.find(x => x === 'dn' || x === 'up');
       const pk = notes.filter(x => !x.tap && !x.leg).map(x => x.s);
-      plan[key] = {notes, anchor: anchor || 1, pick: pk.length ? (man || ap[key] || 'dn') : null, pickS: pk};
+      plan[key] = {notes, anchor: anchor || 1, pick: pk.length ? (man || ap[key] || 'dn') : null, pickS: pk, strum: pk.length >= 3};
     });
     const noteAt = (k, s) => { const p = seq[k], q = plan[p[0] + ':' + p[1]]; return q && q.notes.find(x => x.s === s); };
     for (const [a, b, s] of links){ const x = noteAt(a, s), y = noteAt(b, s); if (x && y){ x.nx = y; y.pv = x; } }
@@ -3084,6 +3097,29 @@ const H3D = (() => {
     }
     return {items: null, playing: false};
   }
+  /* strum pendulum: angle th (0 = above the thickest string, PI = below the thinnest). A down stroke crosses the strings at PI/2,
+     an up stroke at 3PI/2. Between two strums the angle advances by whole half-swings on the strum grid, so a missing stroke
+     becomes a ghost stroke above the strings. */
+  function strumList(items){
+    if (st.swItems === items) return st.swList;
+    const L = []; for (const it of items) if (it.strum){ const spr = Math.max(0, ...it.notes.map(x => x.st || 0)); L.push({tc: it.t + spr / 2, dn: it.strum === 'dn', unit: it.unit || .25}); }
+    st.swItems = items; st.swList = L; return L;
+  }
+  function strumSwing(items, rel){
+    if (!items) return null;
+    const L = strumList(items); if (!L.length) return null;
+    let lo = 0, hi = L.length - 1, ix = -1; while (lo <= hi){ const md = (lo + hi) >> 1; if (L[md].tc <= rel){ ix = md; lo = md + 1; } else hi = md - 1; }
+    const a = ix >= 0 ? L[ix] : null, b = L[ix + 1] || null, base = x => x.dn ? Math.PI / 2 : Math.PI * 1.5;
+    if (a && b && b.tc - a.tc <= a.unit * 4.5){
+      let k = Math.max(1, Math.round((b.tc - a.tc) / a.unit)); const want = a.dn === b.dn ? 0 : 1; if (k % 2 !== want) k += 1;
+      const u = (rel - a.tc) / (b.tc - a.tc), th = base(a) + k * Math.PI * u;
+      const real = u < .5 / k || u > 1 - .5 / k;
+      return {th, real};
+    }
+    if (a && rel - a.tc < a.unit * .5) return {th: base(a) + Math.PI * (rel - a.tc) / a.unit, real: true};
+    if (b && b.tc - rel < b.unit * .5) return {th: base(b) - Math.PI * (b.tc - rel) / b.unit, real: true};
+    return null;
+  }
   function find(items, rel){ let lo = 0, hi = items.length - 1, ix = -1; while (lo <= hi){ const md = (lo + hi) >> 1; if (items[md].t <= rel + 1e-6){ ix = md; lo = md + 1; } else hi = md - 1; } return ix; }
   /* ---- per-frame ---- */
   function frame(once){
@@ -3169,12 +3205,20 @@ const H3D = (() => {
     const tapNow = (sounding && tapOf(curP)) || (goingNext && tapOf(nextP));
     let pz, py = .007, px = xp;
     const zr = s => strZ(n, s, xp), dz = (strZ(n, 1, xp) - strZ(n, 0, xp)) * .55;
-    const strokeOf = p => { if (!p || !p.pick || !p.pickS.length) return null; const zs = p.pickS.map(zr), lo = Math.min(...zs), hi = Math.max(...zs); return p.pick === 'dn' ? [hi + dz, lo - dz] : [lo - dz, hi + dz]; };   // down = thick(+z) -> thin(-z)
+    const strokeOf = p => { if (!p || !p.pick || !p.pickS.length) return null; const zs = p.pickS.map(zr), lo = Math.min(...zs), hi = Math.max(...zs), o = p.strum ? dz * 2.4 : dz; return p.pick === 'dn' ? [hi + o, lo - o] : [lo - o, hi + o]; };   // down = thick(+z) -> thin(-z); a strum swings past the strings
     const sNow = S.playing ? strokeOf(curP) : null, sNext = strokeOf(nextP);
-    if (!S.playing){ const s0 = strokeOf(curP); pz = s0 ? s0[1] : zr(Math.floor(n / 2)); }
+    const sw = S.playing ? strumSwing(S.items, rel) : null;
+    if (sw){
+      // strumming: the arm swings like a pendulum on the 8th (or 16th) grid; strokes that sound go through the strings,
+      // the others (ghost strokes) pass just above them
+      const zs = [zr(0), zr(n - 1)], zc = (zs[0] + zs[1]) / 2, A = Math.abs(zs[1] - zs[0]) * 1.45;
+      pz = zc + A * Math.cos(sw.th) * Math.sign(zs[1] - zs[0]); py = sw.real ? .0058 : .019;
+    }
+    else if (!S.playing){ const s0 = strokeOf(curP); pz = s0 ? s0[1] : zr(Math.floor(n / 2)); }
     else {
-      const tau = curItem ? Math.min(.045, curItem.dur * .45) : .04;
-      if (sNow && rel < curItem.t + tau){ const u = Math.max(0, Math.min(1, (rel - curItem.t + tau) / (2 * tau))); pz = sNow[0] + (sNow[1] - sNow[0]) * (u * u * (3 - 2 * u)); }
+      let tau = curItem ? Math.min(.045, curItem.dur * .45) : .04, t0 = curItem ? curItem.t - tau : 0, t1 = curItem ? curItem.t + tau : 0;
+      if (curItem && curItem.strum){ const spr = Math.max(...curItem.notes.map(x => x.st || 0)); t0 = curItem.t - Math.min(.03, curItem.dur * .25); t1 = curItem.t + spr + Math.min(.03, curItem.dur * .25); tau = (t1 - curItem.t); }
+      if (sNow && rel < t1){ const u = Math.max(0, Math.min(1, (rel - t0) / (t1 - t0))); pz = sNow[0] + (sNow[1] - sNow[0]) * (u * u * (3 - 2 * u)); if (curItem.strum) py = .006 + .004 * Math.abs(u - .5) * 2; }
       else if (sNext && rel >= nextItem.t - lead){ const u = Math.max(0, Math.min(1, (rel - (nextItem.t - lead)) / Math.max(.01, lead - tau))); const from = sNow ? sNow[1] : (R.pos ? R.pos.z : sNext[0]); pz = u >= 1 ? sNext[0] + (sNext[1] - sNext[0]) * Math.max(0, (rel - nextItem.t + tau) / (2 * tau)) : from + (sNext[0] - from) * u; py = .007 + .006 * Math.sin(Math.PI * Math.min(1, u)); }
       else { pz = sNow ? sNow[1] : (R.pos ? R.pos.z : zr(Math.floor(n / 2))); py = .011; }
     }
