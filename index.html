@@ -292,7 +292,7 @@ svg.sys{display:block;max-width:100%;height:auto}
   <h2>曲情報</h2>
   <label for="iTitle">曲名</label><input id="iTitle" type="text">
   <label for="iArtist">作曲・アーティスト</label><input id="iArtist" type="text">
-  <div class="row"><div><label for="iTempo">テンポ（♩=）</label><input id="iTempo" type="number" min="20" max="400"></div><div><label for="iCapoN">カポ（音・3Dに反映）</label><select id="iCapoN"><option value="0">なし</option><option value="1">1フレット</option><option value="2">2フレット</option><option value="3">3フレット</option><option value="4">4フレット</option><option value="5">5フレット</option><option value="6">6フレット</option><option value="7">7フレット</option><option value="8">8フレット</option><option value="9">9フレット</option><option value="10">10フレット</option><option value="11">11フレット</option><option value="12">12フレット</option></select></div><div><label for="iCapo">キーなどのメモ</label><input id="iCapo" type="text" placeholder="例：Key=Em"></div></div>
+  <div class="row"><div><label for="iTempo">テンポ（♩=）</label><input id="iTempo" type="number" min="20" max="400"></div><div><label for="iCapoN">カポ（音・3Dに反映）</label><select id="iCapoN"><option value="0">なし</option><option value="1">1フレット</option><option value="2">2フレット</option><option value="3">3フレット</option><option value="4">4フレット</option><option value="5">5フレット</option><option value="6">6フレット</option><option value="7">7フレット</option><option value="8">8フレット</option><option value="9">9フレット</option><option value="10">10フレット</option><option value="11">11フレット</option><option value="12">12フレット</option></select></div><div><label for="iCapoAbs">TABの数え方</label><select id="iCapoAbs"><option value="0">カポの位置を0とする</option><option value="1">ナットから（カポの位置＝開放）</option></select></div><div><label for="iCapo">キーなどのメモ</label><input id="iCapo" type="text" placeholder="例：Key=Em"></div></div>
   <label for="iMemo">メモ</label><textarea id="iMemo"></textarea>
   <div class="btns"><button data-close>キャンセル</button><button id="iOk" class="primary">決定</button></div>
 </div></div>
@@ -496,7 +496,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.24.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -651,6 +651,7 @@ function normalize(o){
   const inf = o.info || {};
   s.id = (typeof o.id === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(o.id)) ? o.id : uid();
   { const c = Number.isFinite(+o.capo) ? +o.capo : (String(inf.capo || '').match(/(?:capo|カポ)\s*(\d+)/i) || [])[1]; s.capo = Math.max(0, Math.min(12, (+c) | 0)); }
+  s.capoAbs = !!o.capoAbs;
   const capoTxtOnly = !Number.isFinite(+o.capo) && /^\s*(?:capo|カポ)\s*\d+\s*$/i.test(String(inf.capo || ''));
   s.info = {title:String(inf.title ?? '無題'), artist:String(inf.artist ?? ''), tempo:Math.max(20, Math.min(400, Number(inf.tempo) || 120)), capo:capoTxtOnly ? '' : String(inf.capo ?? ''), memo:String(inf.memo ?? '')};
   s.strings = o.strings === 7 ? 7 : 6;
@@ -789,6 +790,9 @@ function toDocM(v){
 }
 const capoOf = sg => Math.max(0, Math.min(12, (sg && sg.capo) | 0));
 const tunE = (sg, s) => sg.tuning[s] + capoOf(sg);   // sounding open string (capo included)
+// TAB number -> fret above the capo. capoAbs: the TAB counts from the nut, so the capo fret (and anything below it) is the open string
+const relF = (sg, f) => sg.capoAbs && capoOf(sg) ? Math.max(0, f - capoOf(sg)) : f;
+const pitchOf = (sg, s, f) => tunE(sg, s) + relF(sg, f);
 function makeView(doc, p){
   if (!p || !doc.gt2) return doc;
   const g = doc.gt2;
@@ -855,7 +859,7 @@ function headHTML(song){
   const i = song.info;
   return `<div class="h-title">${esc(i.title || '無題')}</div>
   <div class="h-artist">${esc(i.artist || '')}</div>
-  <div class="h-meta"><span>♩ = ${esc(i.tempo)}${capoOf(song) ? '　カポ' + capoOf(song) : ''}${i.capo ? '　' + esc(i.capo) : ''}</span><span>チューニング：${esc(tuningText(song))}</span></div>
+  <div class="h-meta"><span>♩ = ${esc(i.tempo)}${capoOf(song) ? '　カポ' + capoOf(song) + (song.capoAbs ? '（TABはナットから・' + capoOf(song) + '＝開放）' : '') : ''}${i.capo ? '　' + esc(i.capo) : ''}</span><span>チューニング：${esc(tuningText(song))}</span></div>
   ${i.memo ? `<div class="h-memo">${esc(i.memo)}</div>` : ''}`;
 }
 
@@ -986,7 +990,7 @@ function render(song, o){
           let t = String(nd.f);
           if (mk.includes('x')) t = '×'; else if (mk.includes('harm')) t = '<' + nd.f + '>'; else if (mk.includes('gh')) t = '(' + nd.f + ')';
           const f2 = fs * (t.length > 3 ? .8 : .98);
-          const outSc = tint && !mk.includes('x') && !tint.has((tunE(song, s) + nd.f) % 12);
+          const outSc = tint && !mk.includes('x') && !tint.has(pitchOf(song, s, nd.f) % 12);
           P.push(`<text x="${p.cx}" y="${y}" dy=".36em" text-anchor="middle" font-family="${FN_}" font-weight="700" font-size="${f2}" fill="${outSc ? '#d1452b' : '#111'}" stroke="${PAPER}" stroke-width="${fs * .38}" paint-order="stroke">${esc(t)}</text>`);
           if (nd.fg && disp.fg) P.push(`<text x="${p.cx + t.length * f2 * .29 + fs * .04}" y="${y + fs * .58}" font-family="${FN_}" font-weight="800" font-size="${fs * .62}"${nd.fg >= 6 ? ' font-style="italic" font-family="Georgia,serif"' : ''} fill="${nd.fg >= 6 ? '#b4541f' : '#2a62c9'}" stroke="${PAPER}" stroke-width="${fs * .2}" paint-order="stroke">${FG_TXT[nd.fg]}</text>`);
           const conn = mk.find(x => ['h','p','tie','slur','sl'].includes(x));
@@ -1379,7 +1383,7 @@ function buildTimeline(song, o){
           pt.dur += it.dur; if (!mk.includes('tie')) pendTie[s] = null; lastOn[s] = pt; continue;
         }
         pendTie[s] = null;
-        const nt = {s, f: nd.f, midi: tunE(song, s) + nd.f, open: tunE(song, s), t: it.t, dur: it.dur, mk, em};
+        const nt = {s, f: nd.f, midi: pitchOf(song, s, nd.f), open: tunE(song, s), t: it.t, dur: it.dur, mk, em};
         const pv = lastOn[s];
         if (pv && Math.abs(pv.t + pv.dur - it.t) < 1e-6){
           if (pv.mk.some(x => x === 'h' || x === 'p' || x === 'slur' || x === 'sl')) nt.legato = true;
@@ -1397,7 +1401,7 @@ function buildTimeline(song, o){
       const chs = m.ch ? Object.keys(m.ch).map(Number).sort((a, b) => a - b) : [];
       const chordAtT = tt => { let nm = lastChord; for (const k of chs) if (k <= tt) nm = m.ch[k]; return nm; };
       const starts = []; let a2 = 0; m.events.forEach(e => { starts.push(a2); a2 += evT(e); });
-      const lowAt = tt => { for (let i = m.events.length - 1; i >= 0; i--) if (starts[i] <= tt){ const e = m.events[i]; if (tt >= starts[i] + evT(e)) return null; const ns = Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => tunE(song, k) + e.n[k].f); return ns.length ? Math.min(...ns) : null; } return null; };
+      const lowAt = tt => { for (let i = m.events.length - 1; i >= 0; i--) if (starts[i] <= tt){ const e = m.events[i]; if (tt >= starts[i] + evT(e)) return null; const ns = Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => pitchOf(song, k, e.n[k].f)); return ns.length ? Math.min(...ns) : null; } return null; };
       const rootAt = tt => { const c = parseChord(chordAtT(tt)); if (c) return c.root; const lw = lowAt(tt); return lw == null ? null : lw % 12; };
       if (useBass){
         const vol = acc.bassVol ?? .8;
@@ -1702,7 +1706,7 @@ async function exportPDF(song, zoom, active, opt){
   const JF = '"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
   g.textAlign = 'center'; g.font = `800 26px ${JF}`; g.fillText(i.title || '無題', LW / 2, 30);
   g.textAlign = 'right'; g.font = `14px ${JF}`; g.fillStyle = '#333'; if (i.artist) g.fillText(i.artist, LW - 4, 50);
-  g.textAlign = 'left'; g.font = `13px ${JF}`; g.fillText('♩ = ' + i.tempo + (capoOf(song) ? '　カポ' + capoOf(song) : '') + (i.capo ? '　' + i.capo : '') + '　　チューニング：' + tuningText(song), 4, 64);
+  g.textAlign = 'left'; g.font = `13px ${JF}`; g.fillText('♩ = ' + i.tempo + (capoOf(song) ? '　カポ' + capoOf(song) + (song.capoAbs ? '（TABはナットから・' + capoOf(song) + '＝開放）' : '') : '') + (i.capo ? '　' + i.capo : '') + '　　チューニング：' + tuningText(song), 4, 64);
   g.fillStyle = '#555'; memoLines.forEach((l, ix) => g.fillText(l, 4, 84 + ix * 18));
   doc.addImage(hc.toDataURL('image/png'), 'PNG', M, M, CW, hh * k);
   for (let pi = 0; pi < plan.pages.length; pi++){
@@ -1789,7 +1793,7 @@ function inputDigit(d){
   e.n[k] = Object.assign({}, nd || {}, {f});
   fresh = f < 10;
   changed();
-  if ($('#audition').checked) eng.audition(tunE(song, cur.s) + f);
+  if ($('#audition').checked) eng.audition(pitchOf(song, cur.s, f));
 }
 function commit(d){
   snap();
@@ -1814,7 +1818,7 @@ function repeatPrev(){
   if (m.events[cur.ei]) m.events[cur.ei] = copy; else m.events.push(copy);
   lastDur = copy.d; pendMod = 0;
   moveRight(); changed();
-  if ($('#audition').checked && hasN(copy)){ const s0 = Math.max(...Object.keys(copy.n).map(Number)); eng.audition(tunE(song, s0) + copy.n[s0].f); }
+  if ($('#audition').checked && hasN(copy)){ const s0 = Math.max(...Object.keys(copy.n).map(Number)); eng.audition(pitchOf(song, s0, copy.n[s0].f)); }
 }
 /* BackSpace: 入力を1つ取り消す */
 function backspace(){
@@ -2250,14 +2254,14 @@ $('#pdfGo').onclick = () => {
   exportPDF(doc, zoom, part, opt).catch(e => toast(e.message));
 };
 $('#bInfo').onclick = () => {
-  const i = song.info; $('#iTitle').value = i.title; $('#iArtist').value = i.artist; $('#iTempo').value = i.tempo; $('#iCapo').value = i.capo || ''; $('#iCapoN').value = String(capoOf(song)); $('#iMemo').value = i.memo;
+  const i = song.info; $('#iTitle').value = i.title; $('#iArtist').value = i.artist; $('#iTempo').value = i.tempo; $('#iCapo').value = i.capo || ''; $('#iCapoN').value = String(capoOf(song)); $('#iCapoAbs').value = song.capoAbs ? '1' : '0'; $('#iMemo').value = i.memo;
   openModal('#mInfo');
 };
 $('#head').addEventListener('dblclick', () => $('#bInfo').click());
 $('#iOk').onclick = () => {
   snap();
   song.info = {title: $('#iTitle').value.trim() || '無題', artist: $('#iArtist').value.trim(), tempo: Math.max(20, Math.min(400, +$('#iTempo').value || 120)), capo: $('#iCapo').value.trim(), memo: $('#iMemo').value};
-  song.capo = Math.max(0, Math.min(12, +$('#iCapoN').value | 0));
+  song.capo = Math.max(0, Math.min(12, +$('#iCapoN').value | 0)); song.capoAbs = $('#iCapoAbs').value === '1';
   closeModal('#mInfo'); changed(); edRestartIfPlaying();
 };
 $('#selStrings').onchange = async () => {
@@ -2372,7 +2376,7 @@ const DEG = ['1','♭2','2','♭3','3','4','♭5','5','♭6','6','♭7','7'];
 function estimateScales(){
   const w = new Array(12).fill(0), bassW = new Array(12).fill(0); let lastPc = null, total = 0;
   (twinOn(doc) ? [makeView(doc, 0), makeView(doc, 1)] : [doc]).forEach(v => v.measures.forEach(m => m.events.forEach(e => {
-    const t = evT(e), ns = Object.keys(e.n).filter(k => +k < v.strings && !(e.n[k].m || []).includes('x')).map(k => tunE(v, k) + e.n[k].f);
+    const t = evT(e), ns = Object.keys(e.n).filter(k => +k < v.strings && !(e.n[k].m || []).includes('x')).map(k => pitchOf(v, k, e.n[k].f));
     if (!ns.length) return;
     ns.forEach(md => { w[md % 12] += t; total += t; });
     bassW[Math.min(...ns) % 12] += t; lastPc = Math.min(...ns) % 12;
@@ -2428,7 +2432,7 @@ function renderComp(){
   cRoot.value = comp ? comp.root : (cRoot.value || 4); cScale.value = comp ? comp.scale : '';
   const chName = chordAt(cur.mi, curTick()), ch = parseChord(chName);
   $('#cNow').textContent = chName || '—';
-  const e = curE(); const midis = e ? Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => tunE(song, k) + e.n[k].f) : [];
+  const e = curE(); const midis = e ? Object.keys(e.n).filter(k => +k < song.strings && !(e.n[k].m || []).includes('x')).map(k => pitchOf(song, k, e.n[k].f)) : [];
   $('#cDetect').textContent = detectChord(midis, song.flat) || '—';
   // fretboard
   const box = $('#fb'), W = Math.max(500, box.clientWidth || 900), n = song.strings, FR = 24;
@@ -2445,7 +2449,7 @@ function renderComp(){
     P.push(`<line x1="${lw}" x2="${W - 8}" y1="${y}" y2="${y}" stroke="#9a8a7e" stroke-width="${0.8 + s2 * .18}"/>`);
     P.push(`<text x="${lw / 2}" y="${y}" dy=".35em" text-anchor="middle" font-family="Arial" font-weight="700" font-size="11" fill="${s2 === cur.s ? '#2f6fde' : '#8a5a3c'}">${esc(nn(tunE(song, s2), song.flat))}</text>`);
     for (let f = 0; f <= FR; f++){
-      const pc = (tunE(song, s2) + f) % 12, cx = lw + f * cw + cw / 2;
+      const pc = pitchOf(song, s2, f) % 12, cx = lw + f * cw + cw / 2;
       const inSc = sc ? sc.has(pc) : false, isRoot = comp && pc === comp.root, isCh = ch && ch.pcs.includes(pc);
       const near = anc == null || (f >= anc - 4 && f <= anc + 4);
       P.push(`<rect data-s="${s2}" data-f="${f}" x="${cx - cw / 2}" y="${y - rowH / 2}" width="${cw}" height="${rowH}" fill="transparent"/>`);
@@ -2472,7 +2476,7 @@ $('#fb').addEventListener('click', ev => {
   typed.push({s: k, prev: nd ? JSON.parse(JSON.stringify(nd)) : null, created});
   e.n[k] = Object.assign({}, nd || {}, {f}); fresh = false;
   changed();
-  if ($('#audition').checked) eng.audition(tunE(song, s2) + f);
+  if ($('#audition').checked) eng.audition(pitchOf(song, s2, f));
 });
 function openChord(){
   const t = curTick(), m = curM(), exist = m.ch && m.ch[t];
@@ -2517,7 +2521,7 @@ function collect(mi, t0, t1){   // midi -> weight for notes overlapping [t0,t1) 
     const m = v.measures[mi]; let t = 0;
     for (const e of m.events){
       const d = evT(e), ov = Math.min(t + d, t1) - Math.max(t, t0);
-      if (ov > 0) for (const k in e.n){ if (+k >= v.strings || (e.n[k].m || []).includes('x')) continue; const md = tunE(v, k) + e.n[k].f; w.set(md, (w.get(md) || 0) + ov); }
+      if (ov > 0) for (const k in e.n){ if (+k >= v.strings || (e.n[k].m || []).includes('x')) continue; const md = pitchOf(v, k, e.n[k].f); w.set(md, (w.get(md) || 0) + ov); }
       t += d;
     }
   }
@@ -2689,17 +2693,17 @@ function sweepShape(ch, nStr){
   const n = song.strings, strs = [];
   for (let i = Math.min(nStr, n) - 1; i >= 0; i--) strs.push(i);   // low -> high
   let best = null;
-  for (let p = 0; p <= 19; p++){
+  for (let p = song.capoAbs ? capoOf(song) : 0; p <= 19 + (song.capoAbs ? capoOf(song) : 0); p++){
     const pick = []; let ok = true;
     for (const s2 of strs){
       let fr = null;
-      for (let f = p; f <= p + 4; f++) if (ch.pcs.includes((tunE(song, s2) + f) % 12)){ fr = f; break; }
+      for (let f = p; f <= p + 4; f++) if (ch.pcs.includes(pitchOf(song, s2, f) % 12)){ fr = f; break; }
       if (fr == null){ ok = false; break; }
       pick.push([s2, fr]);
     }
     if (!ok) continue;
     const frs = pick.map(x => x[1]), span = Math.max(...frs) - Math.min(...frs);
-    const rootLow = (tunE(song, pick[0][0]) + pick[0][1]) % 12 === ch.root;
+    const rootLow = pitchOf(song, pick[0][0], pick[0][1]) % 12 === ch.root;
     const anc = anchorFret();
     const score = span * 2 + (rootLow ? 0 : 6) + (anc != null ? Math.abs(p - anc) * .5 : p * .1);
     if (!best || score < best.score) best = {score, pick};
@@ -2829,7 +2833,7 @@ const H3D = (() => {
       for (const sk in e.n){
         const s = +sk; if (s >= n) continue;
         const nd = e.n[sk], mk = nd.m || [];
-        notes.push({s, f: nd.f > 0 ? nd.f + CP : nd.f, cap: CP, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk), bend: ['b', 'b2', 'br'].find(x => mk.includes(x)) || null});
+        notes.push({s, f: relF(song, nd.f) > 0 ? relF(song, nd.f) + CP : 0, cap: CP, fg: nd.fg || 0, tap: mk.includes('tap') || nd.fg >= 6, mute: mk.includes('x'), leg: legT.has(k + ':' + sk), bend: ['b', 'b2', 'br'].find(x => mk.includes(x)) || null});
       }
       return notes;
     });
@@ -3365,7 +3369,7 @@ const H3D = (() => {
       st.ov = null; st.noDraw = false;
       const d = JSON.parse(JSON.stringify(doc));
       return {format: 'easytab-perf', version: 1, app: 'EasyTab ' + APP_VERSION, exportedAt: new Date().toISOString(), songFile: fileName || '', songHash: await songHash(d), diskHash: !dirty && diskRaw ? await songHash(diskRaw) : null, song: d,
-        title: song.info.title || '', tempo: song.info.tempo, capo: capoOf(song), speed, playTempo: Math.round(song.info.tempo * speed * 100) / 100, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
+        title: song.info.title || '', tempo: song.info.tempo, capo: capoOf(song), capoAbs: !!song.capoAbs, speed, playTempo: Math.round(song.info.tempo * speed * 100) / 100, strings: song.strings, tuning: song.tuning, fps, duration: N / fps,
         layout: 'f1xyz,f2xyz,f3xyz,f4xyz,f5xyz,onMask,xC,pickXYZ,tap,barreMask',
         measures: Object.keys(mt).map(k => ({mi: +k, t: r3(mt[k]), ts: (song.measures[k] && song.measures[k].ts) || [4, 4]})).sort((a, b) => a.t - b.t),
         notes: items.filter(it => it.notes.length).map(it => ({t: r3(it.t), dur: r3(it.dur), mi: it.mi, n: it.notes.map(n => [n.s, n.f, n.midi])})),
