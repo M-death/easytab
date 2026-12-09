@@ -156,6 +156,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <button id="bCloudSave" hidden>クラウド保存</button>
       <button id="bCloudOpen" hidden>クラウドから開く</button>
       <button id="bPdf">PDF</button>
+      <button id="bMidi" title="MIDIファイル（.mid）で書き出し。楽譜ソフト（Notion・MuseScore・Guitar Pro など）やDAWで読み込めます">MIDI</button>
     </div>
     <div class="grp">
       <button id="bInfo">曲情報</button>
@@ -496,7 +497,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.25.0';
+const APP_VERSION = '1.26.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2244,6 +2245,64 @@ function pdfEstimate(){
     $('#pdfEst').textContent = '全' + pl.systems + '段 ・ 約' + pl.pages.length + 'ページ' + (small ? '（段数に合わせて小さめになります）' : '');
   } catch (e){ $('#pdfEst').textContent = ''; }
 }
+/* ---- MIDI export (Standard MIDI File, format 1) ----
+   repeats are written out in play order, capo is applied to the pitch, ties are joined,
+   tempo changes / rall. / time signatures / key (from the composition-mode scale) are included */
+function midiBytes(){
+  const PPQ = 480, K = PPQ / TPQ, vlq = n => { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; };
+  const txt = (type, str) => { const b = [...new TextEncoder().encode(str)]; return [0xff, type, ...vlq(b.length), ...b]; };
+  const track = evs => { evs.sort((a, b) => a.t - b.t || a.o - b.o); const out = []; let last = 0; for (const e of evs){ out.push(...vlq(Math.max(0, Math.round(e.t) - last)), ...e.d); last = Math.round(e.t); } out.push(0, 0xff, 0x2f, 0); return [0x4d,0x54,0x72,0x6b, (out.length >>> 24) & 255, (out.length >>> 16) & 255, (out.length >>> 8) & 255, out.length & 255, ...out]; };
+  const order = playOrder(doc), TM = tempoMap(doc), mlen = m => Math.max(sumT(m), capT(m.ts));
+  const t0 = [{t: 0, o: 0, d: txt(0x03, doc.info.title || 'EasyTab')}];
+  const tempoEv = (t, bpm) => { const us = Math.round(60000000 / bpm); t0.push({t, o: 1, d: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255]}); };
+  if (doc.comp){ const sc = doc.comp.scale, maj = sc === 'major' || sc === 'mapen' || sc === 'lydian' || sc === 'mixo', min = ['minor','harm','melo','mipen','blues','dorian','phryg'].includes(sc);
+    if (maj || min){ const SF = [0,-5,2,-3,4,-1,6,1,-4,3,-2,5], rootMaj = (doc.comp.root + (min ? 3 : 0)) % 12; let sf = SF[rootMaj]; if (sf === 6 && doc.flat) sf = -6; t0.push({t: 0, o: 0, d: [0xff, 0x59, 2, sf & 255, min ? 1 : 0]}); } }
+  let tick = 0, prevTs = null, prevBpm = null;
+  const starts = [];
+  for (const mi of order){
+    const m = doc.measures[mi], len = mlen(m), [b0, b1] = TM[mi];
+    if (!prevTs || prevTs[0] !== m.ts[0] || prevTs[1] !== m.ts[1]) t0.push({t: tick * K, o: 0, d: [0xff, 0x58, 4, m.ts[0], Math.log2(m.ts[1]), 24, 8]});
+    if (b0 !== prevBpm) tempoEv(tick * K, b0);
+    if (b1 !== b0){ const beat = 192 / m.ts[1], n = Math.max(1, Math.round(len / beat)); for (let k = 1; k <= n; k++) tempoEv((tick + len * k / (n + .0001)) * K, b0 + (b1 - b0) * k / n); }
+    prevTs = m.ts; prevBpm = b1; starts.push(tick); tick += len;
+  }
+  const end = tick;
+  const parts = twinOn(doc) ? [makeView(doc, 0), makeView(doc, 1)] : [doc];
+  const prog = $('#tone') && $('#tone').value === 'drive' ? 29 : 27;
+  const tracks = [track(t0)];
+  parts.forEach((v, pi) => {
+    const ch = pi, evs = [{t: 0, o: 0, d: txt(0x03, parts.length > 1 ? 'Guitar ' + (pi + 1) : 'Guitar')}, {t: 0, o: 0, d: [0xc0 | ch, prog]}];
+    const open = {};   // string -> pending tied note
+    const flush = s => { const nt = open[s]; if (!nt) return; evs.push({t: nt.a * K, o: 2, d: [0x90 | ch, nt.p, nt.v]}); evs.push({t: Math.max(nt.a + 1, nt.b) * K - 1, o: 1, d: [0x80 | ch, nt.p, 0]}); delete open[s]; };
+    order.forEach((mi, oi) => {
+      const m = v.measures[mi]; let t = starts[oi];
+      for (const e of m.events){
+        const et = evT(e), em = e.m || [];
+        if (!e.r) for (const sk in e.n){
+          const sIx = +sk; if (sIx >= v.strings) continue;
+          const nd = e.n[sk], mk = nd.m || [];
+          if (mk.includes('x')) { flush(sIx); continue; }
+          const p = pitchOf(v, sIx, nd.f) + (mk.includes('harm') ? 12 : 0);
+          const cur = open[sIx];
+          if (cur && cur.tie && cur.p === p && cur.b === t){ cur.b = t + et; cur.tie = mk.includes('tie'); continue; }
+          flush(sIx);
+          open[sIx] = {p: Math.max(0, Math.min(127, p)), a: t, b: t + et, tie: mk.includes('tie'), v: mk.includes('gh') ? 50 : em.includes('acc') ? 115 : 92};
+        }
+        for (const sk in open){ if (open[sk].b <= t && !(open[sk].tie && open[sk].b === t)) flush(sk); }
+        t += et;
+      }
+    });
+    for (const sk in open) flush(sk);
+    tracks.push(track(evs));
+  });
+  const hdr = [0x4d,0x54,0x68,0x64, 0,0,0,6, 0,1, 0,tracks.length, (PPQ >> 8) & 255, PPQ & 255];
+  return {bytes: new Uint8Array([...hdr, ...tracks.flat()]), seconds: end};
+}
+$('#bMidi').onclick = async () => {
+  if (!doc.measures.some(m => m.events.some(e => !e.r && Object.keys(e.n).length))) return toast('まだ音がありません');
+  try { const {bytes} = midiBytes(); await saveBlob(safeName(doc.info.title) + '.mid', new Blob([bytes], {type: 'audio/midi'})); }
+  catch (e){ console.error(e); toast('MIDIを書き出せませんでした：' + e.message); }
+};
 $('#bPdf').onclick = () => {
   const o = pdfOpts(doc);
   $('#pdfOrient').value = o.orient; $('#pdfPer').value = String(o.perLine); $('#pdfLines').value = String(o.lines);
