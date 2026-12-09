@@ -156,6 +156,7 @@ svg.sys{display:block;max-width:100%;height:auto}
       <button id="bCloudSave" hidden>クラウド保存</button>
       <button id="bCloudOpen" hidden>クラウドから開く</button>
       <button id="bPdf">PDF</button>
+      <button id="bXml" title="MusicXML（.musicxml）で書き出し。五線譜＋TAB譜、弦・フレット・奏法記号つき。Notion・MuseScore・Guitar Pro などで読み込めます">MusicXML</button>
       <button id="bMidi" title="MIDIファイル（.mid）で書き出し。楽譜ソフト（Notion・MuseScore・Guitar Pro など）やDAWで読み込めます">MIDI</button>
     </div>
     <div class="grp">
@@ -497,7 +498,7 @@ svg.sys{display:block;max-width:100%;height:auto}
 /* =========================================================
    CORE: data model
    ========================================================= */
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.27.0';
 const APP_DATE = '2026-12-06';
 const TPQ = 48;
 const DT = {1:192, 2:96, 4:48, 8:24, 16:12, 32:6};
@@ -2298,6 +2299,130 @@ function midiBytes(){
   const hdr = [0x4d,0x54,0x68,0x64, 0,0,0,6, 0,1, 0,tracks.length, (PPQ >> 8) & 255, PPQ & 255];
   return {bytes: new Uint8Array([...hdr, ...tracks.flat()]), seconds: end};
 }
+/* ---- MusicXML export: each guitar = one part with a notation staff (G clef 8vb) and a TAB staff.
+   strings / frets / H・P・slide・bend・harmonic・tap・vibrato・P.M.・pick marks・left-hand fingering, repeats, voltas, tempo, chord names */
+function musicXml(){
+  const X = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const TYPE = {1:'whole', 2:'half', 4:'quarter', 8:'eighth', 16:'16th', 32:'32nd'};
+  const RESTS = [[192,'whole',0],[144,'half',1],[96,'half',0],[72,'quarter',1],[48,'quarter',0],[36,'eighth',1],[24,'eighth',0],[18,'16th',1],[12,'16th',0],[6,'32nd',0]];
+  const SH = ['C','C','D','D','E','F','F','G','G','A','A','B'], SA = [0,1,0,1,0,0,1,0,1,0,1,0];
+  const FL = ['C','D','D','E','E','F','G','G','A','A','B','B'], FA = [0,-1,0,-1,0,0,-1,0,-1,0,-1,0];
+  const pitch = (m, flat) => { const pc = ((m % 12) + 12) % 12, oct = Math.floor(m / 12) - 1; const st = flat ? FL[pc] : SH[pc], al = flat ? FA[pc] : SA[pc]; return `<pitch><step>${st}</step>${al ? `<alter>${al}</alter>` : ''}<octave>${oct}</octave></pitch>`; };
+  const KIND = {'':'major', m:'minor', '7':'dominant', m7:'minor-seventh', maj7:'major-seventh', dim:'diminished', dim7:'diminished-seventh', aug:'augmented', sus4:'suspended-fourth', sus2:'suspended-second', m7b5:'half-diminished', '6':'major-sixth', m6:'minor-sixth', '9':'dominant-ninth', '5':'power'};
+  const harmony = name => {
+    const mm = String(name).trim().match(/^([A-Ga-g])([#♯b♭]?)/), pc = parseChord(name); if (!mm || !pc) return '';
+    const al = mm[2] === '#' || mm[2] === '♯' ? 1 : mm[2] ? -1 : 0, txt = String(name).trim().slice(mm[0].length);
+    return `<harmony><root><root-step>${mm[1].toUpperCase()}</root-step>${al ? `<root-alter>${al}</root-alter>` : ''}</root><kind text="${X(txt)}">${KIND[pc.q] || 'major'}</kind></harmony>`;
+  };
+  const order = doc.measures.slice(0, lastFilled(doc) + 1), TM = tempoMap(doc);
+  const parts = twinOn(doc) ? [makeView(doc, 0), makeView(doc, 1)] : [doc];
+  let fifths = null, mode = 'major';
+  if (doc.comp){ const sc = doc.comp.scale, maj = ['major','mapen','lydian','mixo'].includes(sc), min = ['minor','harm','melo','mipen','blues','dorian','phryg'].includes(sc);
+    if (maj || min){ const SF = [0,-5,2,-3,4,-1,6,1,-4,3,-2,5]; fifths = SF[(doc.comp.root + (min ? 3 : 0)) % 12]; if (fifths === 6 && doc.flat) fifths = -6; mode = min ? 'minor' : 'major'; } }
+  const out = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+    '<score-partwise version="4.0">', `<work><work-title>${X(doc.info.title || 'EasyTab')}</work-title></work>`,
+    `<identification>${doc.info.artist ? `<creator type="composer">${X(doc.info.artist)}</creator>` : ''}<encoding><software>EasyTab ${APP_VERSION}</software></encoding></identification>`, '<part-list>'];
+  parts.forEach((v, pi) => out.push(`<score-part id="P${pi + 1}"><part-name>${parts.length > 1 ? 'Guitar ' + (pi + 1) : 'Guitar'}</part-name><score-instrument id="P${pi + 1}-I1"><instrument-name>Guitar</instrument-name></score-instrument><midi-instrument id="P${pi + 1}-I1"><midi-channel>${pi + 1}</midi-channel><midi-program>${($('#tone') && $('#tone').value === 'drive' ? 29 : 27) + 1}</midi-program></midi-instrument></score-part>`));
+  out.push('</part-list>');
+  parts.forEach((v, pi) => {
+    out.push(`<part id="P${pi + 1}">`);
+    const n = v.strings, cp = capoOf(v), flat = !!doc.flat;
+    const pend = {};          // string -> legato kind waiting for its target note ('h','p','sl','slur')
+    let prevTs = null;
+    order.forEach((m0, mi) => {
+      const m = v.measures[mi], cap = capT(m.ts), body = [], LH = [], TB = [];
+      const attrs = [];
+      if (mi === 0){
+        attrs.push('<divisions>48</divisions>');
+        if (fifths != null) attrs.push(`<key><fifths>${fifths}</fifths><mode>${mode}</mode></key>`);
+      }
+      if (!prevTs || prevTs[0] !== m.ts[0] || prevTs[1] !== m.ts[1]) attrs.push(`<time><beats>${m.ts[0]}</beats><beat-type>${m.ts[1]}</beat-type></time>`);
+      if (mi === 0){
+        attrs.push('<staves>2</staves>', '<clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>', `<clef number="2"><sign>TAB</sign><line>5</line></clef>`);
+        const tun = []; for (let s = n - 1, line = 1; s >= 0; s--, line++){ const t = v.tuning[s], pc = ((t % 12) + 12) % 12; tun.push(`<staff-tuning line="${line}"><tuning-step>${(flat ? FL : SH)[pc]}</tuning-step>${(flat ? FA : SA)[pc] ? `<tuning-alter>${(flat ? FA : SA)[pc]}</tuning-alter>` : ''}<tuning-octave>${Math.floor(t / 12) - 1}</tuning-octave></staff-tuning>`); }
+        attrs.push(`<staff-details number="2"><staff-lines>${n}</staff-lines>${tun.join('')}${cp ? `<capo>${cp}</capo>` : ''}</staff-details>`);
+      }
+      prevTs = m.ts;
+      // left barline: repeat start / volta start
+      const vo = m.vo && m.vo.length ? m.vo.join(',') : '', pvo = mi > 0 && v.measures[mi - 1].vo && v.measures[mi - 1].vo.length ? v.measures[mi - 1].vo.join(',') : '', nvo = v.measures[mi + 1] && v.measures[mi + 1].vo && v.measures[mi + 1].vo.length ? v.measures[mi + 1].vo.join(',') : '';
+      if (m.rs || (vo && vo !== pvo)) body.push(`<barline location="left">${m.rs ? '<bar-style>heavy-light</bar-style><repeat direction="forward"/>' : ''}${vo && vo !== pvo ? `<ending number="${vo}" type="start">${vo.replace(/,/g, '.')}.</ending>` : ''}</barline>`);
+      if (attrs.length) body.push(`<attributes>${attrs.join('')}</attributes>`);
+      // tempo / rall.
+      if (pi === 0){
+        const [b0] = TM[mi], prevB = mi > 0 ? TM[mi - 1][1] : null;
+        if (mi === 0 || m.tp || b0 !== prevB) body.push(`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(b0)}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${Math.round(b0 * 100) / 100}"/></direction>`);
+        if (m.rall) body.push(`<direction placement="above"><direction-type><words font-style="italic">rall.</words></direction-type><staff>1</staff></direction>`);
+      }
+      let t = 0;
+      const chT = m.ch ? Object.keys(m.ch).map(Number).sort((a, b) => a - b) : [];
+      for (const e of m.events){
+        const et = evT(e), em = e.m || [], ty = TYPE[e.d] || 'quarter';
+        const durXml = `<duration>${Math.round(et)}</duration>`, tm = e.t ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '', dots = e.dot ? '<dot/>' : '';
+        const hz = pi === 0 ? chT.filter(k => k >= t && k < t + et).map(k => harmony(m.ch[k])).join('') : '';
+        if (hz) LH.push(hz);
+        if (em.includes('pm')) LH.push('<direction placement="below"><direction-type><words>P.M.</words></direction-type><staff>1</staff></direction>');
+        const keys = Object.keys(e.n).map(Number).filter(s => s < n).sort((a, b) => a - b);
+        if (e.r || !keys.length){
+          LH.push(`<note><rest/>${durXml}<voice>1</voice><type>${ty}</type>${dots}${tm}<staff>1</staff></note>`);
+          TB.push(`<note><rest/>${durXml}<voice>5</voice><type>${ty}</type>${dots}${tm}<staff>2</staff></note>`);
+          t += et; continue;
+        }
+        keys.forEach((s, k) => {
+          const nd = e.n[s], mk = nd.m || [], ch = k ? '<chord/>' : '';
+          const mid = pitchOf(v, s, nd.f) + (mk.includes('harm') ? 12 : 0);
+          const tie = mk.includes('tie'), prevTie = pend[s] === 'tie';
+          const tieEl = (prevTie ? '<tie type="stop"/>' : '') + (tie ? '<tie type="start"/>' : '');
+          const tied = (prevTie ? '<tied type="stop"/>' : '') + (tie ? '<tied type="start"/>' : '');
+          const tech = [], orn = [], art = [], nots = [];
+          if (pend[s] === 'h') tech.push('<hammer-on type="stop"/>');
+          if (pend[s] === 'p') tech.push('<pull-off type="stop"/>');
+          if (pend[s] === 'sl') nots.push('<slide type="stop" line-type="solid"/>');
+          if (pend[s] === 'slur') nots.push('<slur type="stop"/>');
+          if (mk.includes('h')) tech.push('<hammer-on type="start">H</hammer-on>');
+          if (mk.includes('p')) tech.push('<pull-off type="start">P</pull-off>');
+          if (mk.includes('sl')) nots.push('<slide type="start" line-type="solid"/>');
+          if (mk.includes('slur')) nots.push('<slur type="start"/>');
+          if (mk.includes('b')) tech.push('<bend><bend-alter>2</bend-alter></bend>');
+          if (mk.includes('b2')) tech.push('<bend><bend-alter>1</bend-alter></bend>');
+          if (mk.includes('br')) tech.push('<bend><bend-alter>2</bend-alter></bend><bend><bend-alter>-2</bend-alter><release/></bend>');
+          if (mk.includes('harm')) tech.push('<harmonic><natural/></harmonic>');
+          if (mk.includes('tap')) tech.push('<tap>T</tap>');
+          if (mk.includes('lt')) tech.push('<tap hand="left">T</tap>');
+          if (mk.includes('v')) orn.push('<wavy-line type="start"/><wavy-line type="stop"/>');
+          if (!k){ if (em.includes('dn')) tech.push('<down-bow/>'); if (em.includes('up')) tech.push('<up-bow/>'); if (em.includes('acc')) art.push('<accent/>'); if (em.includes('stac')) art.push('<staccato/>'); }
+          if (nd.fg >= 1 && nd.fg <= 4) tech.push(`<fingering>${nd.fg}</fingering>`); else if (nd.fg === 5) tech.push('<fingering>T</fingering>');
+          const head = mk.includes('x') ? '<notehead>x</notehead>' : mk.includes('gh') ? '<notehead parentheses="yes">normal</notehead>' : '';
+          const sf = `<string>${s + 1}</string><fret>${nd.f}</fret>`;
+          const notN = (inner, withSF) => { const tk = withSF ? tech.filter(x => !/^<(down-bow|up-bow|fingering)/.test(x)) : tech, ar = withSF ? [] : art; const all = tied + nots.join('') + (orn.length && !withSF ? `<ornaments>${orn.join('')}</ornaments>` : '') + (withSF || tk.length ? `<technical>${withSF ? sf : ''}${tk.join('')}</technical>` : '') + (ar.length ? `<articulations>${ar.join('')}</articulations>` : ''); return all ? `<notations>${all}</notations>` : ''; };   // pick marks / fingering / accents only on the notation staff
+          LH.push(`<note>${ch}${pitch(mid, flat)}${durXml}${tieEl}<voice>1</voice><type>${ty}</type>${dots}${tm}${head}<staff>1</staff>${notN('', false)}</note>`);
+          TB.push(`<note>${ch}${pitch(mid, flat)}${durXml}${tieEl}<voice>5</voice><type>${ty}</type>${dots}${tm}${head}<staff>2</staff>${notN('', true)}</note>`);
+          pend[s] = tie ? 'tie' : mk.includes('h') ? 'h' : mk.includes('p') ? 'p' : mk.includes('sl') ? 'sl' : mk.includes('slur') ? 'slur' : null;
+        });
+        // a string that is not played here loses its pending link
+        for (const sk in pend) if (!keys.includes(+sk)) pend[sk] = null;
+        t += et;
+      }
+      // pad an unfinished measure with rests
+      let rest = cap - t;
+      while (rest > 0.5){ const r = RESTS.find(x => x[0] <= rest + .01) || [rest, '32nd', 0]; const d = Math.round(r[0]);
+        LH.push(`<note><rest/><duration>${d}</duration><voice>1</voice><type>${r[1]}</type>${r[2] ? '<dot/>' : ''}<staff>1</staff></note>`);
+        TB.push(`<note><rest/><duration>${d}</duration><voice>5</voice><type>${r[1]}</type>${r[2] ? '<dot/>' : ''}<staff>2</staff></note>`); rest -= r[0]; t += r[0]; }
+      body.push(...LH, `<backup><duration>${Math.round(t)}</duration></backup>`, ...TB);
+      // right barline: repeat end / volta stop
+      const endV = vo && vo !== nvo;
+      if (m.re || endV || mi === order.length - 1) body.push(`<barline location="right"><bar-style>${m.re || mi === order.length - 1 ? 'light-heavy' : 'regular'}</bar-style>${endV ? `<ending number="${vo}" type="stop"/>` : ''}${m.re ? `<repeat direction="backward" times="${Math.max(2, m.re | 0)}"/>` : ''}</barline>`);
+      out.push(`<measure number="${mi + 1}">${body.join('')}</measure>`);
+    });
+    out.push('</part>');
+  });
+  out.push('</score-partwise>');
+  return out.join('\n');
+}
+$('#bXml').onclick = async () => {
+  if (!doc.measures.some(m => m.events.some(e => !e.r && Object.keys(e.n).length))) return toast('まだ音がありません');
+  try { await saveBlob(safeName(doc.info.title) + '.musicxml', new Blob([musicXml()], {type: 'application/vnd.recordare.musicxml+xml'})); }
+  catch (e){ console.error(e); toast('MusicXMLを書き出せませんでした：' + e.message); }
+};
 $('#bMidi').onclick = async () => {
   if (!doc.measures.some(m => m.events.some(e => !e.r && Object.keys(e.n).length))) return toast('まだ音がありません');
   try { const {bytes} = midiBytes(); await saveBlob(safeName(doc.info.title) + '.mid', new Blob([bytes], {type: 'audio/midi'})); }
